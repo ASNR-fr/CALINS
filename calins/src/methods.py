@@ -1856,7 +1856,7 @@ def calcul_E(
         If return_iso_reac_list is True, returns a dict with the E total value and the iso-reac list.
     or
     dict={"total_value":float, "partial":pd.DataFrame)
-        If return_partial is True, returns a dict with the E total value and the partial E values as a pd.DataFrame with columns : "ISO", "REAC", "ISO_NAME", "REAC_NAME", "SIMILARITY".
+        If return_partial is True, returns a dict with the E total value and the partial E values as a pd.DataFrame with columns : "ISO", "REAC", "ISO_NAME", "REAC_NAME", "SIMILARITY", "CONTRIBUTION TO TOTAL SIMILARITY".
     """
     cases = []
     for case_i in [case_1, case_2]:
@@ -1889,11 +1889,8 @@ def calcul_E(
         exclude_reac=exclude_reac,
     )
 
-    E = abs(
-        sensi_vec1
-        @ sensi_vec2
-        / (np.linalg.norm(sensi_vec1) * np.linalg.norm(sensi_vec2))
-    )
+    denom_tot = np.linalg.norm(sensi_vec1) * np.linalg.norm(sensi_vec2)
+    E = abs(sensi_vec1 @ sensi_vec2 / denom_tot if denom_tot != 0 else 0)
 
     if return_partial:
         partial = {
@@ -1902,6 +1899,7 @@ def calcul_E(
             "ISO_NAME": [],
             "REAC_NAME": [],
             "SIMILARITY": [],
+            "CONTRIBUTION TO TOTAL SIMILARITY": [],
         }
         group_nb = cases[0].group_nb
 
@@ -1910,15 +1908,18 @@ def calcul_E(
             sub_sensi_vec1 = sensi_vec1[i * group_nb : (i + 1) * group_nb]
             sub_sensi_vec2 = sensi_vec2[i * group_nb : (i + 1) * group_nb]
 
-            E_sub = (sub_sensi_vec1 @ sub_sensi_vec2) / (
-                np.linalg.norm(sub_sensi_vec1) * np.linalg.norm(sub_sensi_vec2)
-            )
+            numerator = sub_sensi_vec1 @ sub_sensi_vec2
+            denom = np.linalg.norm(sub_sensi_vec1) * np.linalg.norm(sub_sensi_vec2)
+            E_sub = numerator / denom if denom != 0 else 1
 
             partial["ISO"].append(iso)
             partial["REAC"].append(reac)
             partial["ISO_NAME"].append(convert_iso_id_to_string(iso))
             partial["REAC_NAME"].append(reac_trad.get(str(reac), f"REAC_{reac}"))
             partial["SIMILARITY"].append(E_sub)
+            partial["CONTRIBUTION TO TOTAL SIMILARITY"].append(
+                numerator / denom_tot if denom_tot != 0 else 0
+            )
         partial = pd.DataFrame(partial)
 
         if return_iso_reac_list:
@@ -2268,7 +2269,7 @@ def calcul_G(
         If return_iso_reac_list is True, returns a dict with the G total value and the iso-reac list.
     or
     dict={"total_value":float, "partial":pd.DataFrame)
-        If return_partial is True, returns a dict with the G total value and the partial G values as a pd.DataFrame with columns : "ISO", "REAC", "ISO_NAME", "REAC_NAME", "SIMILARITY".
+        If return_partial is True, returns a dict with the G total value and the partial G values as a pd.DataFrame with columns : "ISO", "REAC", "ISO_NAME", "REAC_NAME", "SIMILARITY", "CONTRIBUTION TO TOTAL SIMILARITY".
     """
     cases = []
     for case_i in [case_1, case_2]:
@@ -2300,12 +2301,12 @@ def calcul_G(
 
     norm_sq_1 = np.linalg.norm(sensi_vec1) ** 2
     norm_sq_2 = np.linalg.norm(sensi_vec2) ** 2
-    denom = norm_sq_1 + norm_sq_2
+    denom_tot = norm_sq_1 + norm_sq_2
 
-    if denom == 0:
+    if denom_tot == 0:
         G = 0.0
     else:
-        G = (2.0 * sensi_vec1 @ sensi_vec2) / denom
+        G = (2.0 * sensi_vec1 @ sensi_vec2) / denom_tot
 
     if return_partial:
         partial = {
@@ -2314,6 +2315,7 @@ def calcul_G(
             "ISO_NAME": [],
             "REAC_NAME": [],
             "SIMILARITY": [],
+            "CONTRIBUTION TO TOTAL SIMILARITY": [],
         }
         group_nb = cases[0].group_nb
 
@@ -2321,15 +2323,18 @@ def calcul_G(
             sub_vec1 = sensi_vec1[i * group_nb : (i + 1) * group_nb]
             sub_vec2 = sensi_vec2[i * group_nb : (i + 1) * group_nb]
 
-            sub_denom = np.linalg.norm(sub_vec1) ** 2 + np.linalg.norm(sub_vec2) ** 2
-            G_sub = (2.0 * sub_vec1 @ sub_vec2) / sub_denom if sub_denom != 0 else 0.0
+            denom = np.linalg.norm(sub_vec1) ** 2 + np.linalg.norm(sub_vec2) ** 2
+            numerator = 2.0 * sub_vec1 @ sub_vec2
+            G_sub = numerator / denom if denom != 0 else 0.0
 
             partial["ISO"].append(iso)
             partial["REAC"].append(reac)
             partial["ISO_NAME"].append(convert_iso_id_to_string(iso))
             partial["REAC_NAME"].append(reac_trad.get(str(reac), f"REAC_{reac}"))
             partial["SIMILARITY"].append(G_sub)
-
+            partial["CONTRIBUTION TO TOTAL SIMILARITY"].append(
+                numerator / denom_tot if denom_tot != 0 else 0
+            )
         partial = pd.DataFrame(partial)
 
         if return_iso_reac_list:
@@ -2395,7 +2400,7 @@ def calcul_Ck(
         If return_iso_reac_list is True, returns a dict with the Ck total value and the iso-reac list.
     or
     dict={"total_value":float, "partial":pd.DataFrame)
-        If return_partial is True, returns a dict with the Ck total value and the partial Ck values as a pd.DataFrame with columns : "ISO", "REAC", "ISO_NAME", "REAC_NAME", "SIMILARITY".
+        If return_partial is True, returns a dict with the Ck total value and the partial Ck values as a pd.DataFrame with columns : "ISO", "REAC", "ISO_NAME", "REAC_NAME", "SIMILARITY", "CONTRIBUTION TO TOTAL SIMILARITY (COVAR WITH OTHER ISO-REAC INCLUDED)".
     """
 
     cases = []
@@ -2472,11 +2477,14 @@ def calcul_Ck(
             f"cov_data must be NDCovariances or Assimilation object. Got {type(cov_data)}"
         )
 
-    denom = (sensi_vec1 @ cov_mat @ sensi_vec1) * (sensi_vec2 @ cov_mat @ sensi_vec2)
-    if denom == 0:
+    denom_tot = (sensi_vec1 @ cov_mat @ sensi_vec1) * (
+        sensi_vec2 @ cov_mat @ sensi_vec2
+    )
+    sensi_vec1_covar = sensi_vec1 @ cov_mat
+    if denom_tot == 0:
         Ck = 0
     else:
-        Ck = (sensi_vec1 @ cov_mat @ sensi_vec2) / sqrt(denom)
+        Ck = (sensi_vec1_covar @ sensi_vec2) / sqrt(denom_tot)
 
     if return_partial:
         partial = {
@@ -2485,6 +2493,7 @@ def calcul_Ck(
             "ISO_NAME": [],
             "REAC_NAME": [],
             "SIMILARITY": [],
+            "CONTRIBUTION TO TOTAL SIMILARITY (COVAR WITH OTHER ISO-REAC INCLUDED)": [],
         }
         group_nb = cases[0].group_nb
 
@@ -2500,16 +2509,22 @@ def calcul_Ck(
                 sub_sensi_vec2 @ sub_cov_mat @ sub_sensi_vec2
             )
 
+            numerator = sub_sensi_vec1 @ sub_cov_mat @ sub_sensi_vec2
             if denom == 0:
                 Ck_sub = 0
             else:
-                Ck_sub = (sub_sensi_vec1 @ sub_cov_mat @ sub_sensi_vec2) / sqrt(denom)
+                Ck_sub = numerator / sqrt(denom)
 
             partial["ISO"].append(iso)
             partial["REAC"].append(reac)
             partial["ISO_NAME"].append(convert_iso_id_to_string(iso))
             partial["REAC_NAME"].append(reac_trad.get(str(reac), f"REAC_{reac}"))
             partial["SIMILARITY"].append(Ck_sub)
+
+            numerator_covar = sensi_vec1_covar[i * group_nb : (i + 1) * group_nb] @ sub_sensi_vec2
+            partial[
+                "CONTRIBUTION TO TOTAL SIMILARITY (COVAR WITH OTHER ISO-REAC INCLUDED)"
+            ].append(numerator_covar / sqrt(denom_tot) if denom_tot != 0 else 0)
         partial = pd.DataFrame(partial)
 
         if return_iso_reac_list:
