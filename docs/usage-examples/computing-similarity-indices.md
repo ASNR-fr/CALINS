@@ -32,7 +32,7 @@ All indices support `return_partial=True` (for E, Ck, G) or `return_decompositio
 ```python
 # Partial decomposition per iso-reac
 E_result = cl.calcul_E(case1, case2, reac_list=reac_list, return_partial=True)
-# E_result = {"total_value": float, "partial": DataFrame[ISO, REAC, ISO_NAME, REAC_NAME, SIMILARITY]}
+# E_result = {"total_value": float, "partial": DataFrame[ISO, REAC, ISO_NAME, REAC_NAME, SIMILARITY, CONTRIBUTION TO TOTAL SIMILARITY]}
 
 Ck_result = cl.calcul_Ck(case1, case2, cov_df, reac_list=reac_list, return_partial=True)
 G_result = cl.calcul_G(case1, case2, reac_list=reac_list, return_partial=True)
