@@ -7,24 +7,61 @@ from math import ceil, sqrt
 import matplotlib.pyplot as plt
 
 from . import classes, errors
-from logs import log_exec, warn, write_and_print
+from .logs import log_exec, warn, write_and_print
+
+__all__ = [
+    "reac_trad",
+    "reac_trad_inv",
+    "iso_z",
+    "iso_z_inv",
+    "format_comac_to_dataframe",
+    "format_gendf_to_dataframe",
+    "format_scale_corr_to_dataframe",
+    "format_scale_binary_to_dataframe",
+    "format_scale_txt_to_dataframe",
+    "format_xlsx_to_dataframe",
+    "condense_binning",
+    "condense_sdf",
+    "format_sensi_to_dataframe",
+    "make_cov_matrix",
+    "get_common_iso_reac_list",
+    "make_sensi_vectors",
+    "make_sensi_vectors_and_cov_matrix",
+    "convert_iso_id_to_string",
+    "convert_iso_string_to_id",
+    "normalize_iso_reac",
+    "calcul_E",
+    "calcul_SSR",
+    "calcul_G_CEA",
+    "calcul_G",
+    "calcul_Ck",
+    "calcul_uncertainty",
+    "calcul_bias",
+    "check_dimmensions",
+    "check_correspondences",
+    "compare_sensitivities",
+    "compare_row",
+    "is_values_in_agreement",
+    "filter_cases",
+    "filter_common_data",
+    "find_sensitive_cases_for_combination",
+    "find_sensitive_cases",
+    "build_sensitive_dataframe",
+    "display_most_sensitive_cases",
+    "plot_sensitivity_heatmap",
+    "sort_case_sensitivities",
+    "display_dataframe",
+]
 
 # ---Loading of id's for reactions and isotopes---
-global reac_trad
-global reac_trad_inv
-global iso_z
-global iso_z_inv
+_DATA_DIR = os.path.join(os.path.dirname(__file__), "isotopes_reactions")
 
-reac_trad = json.load(
-    open(
-        os.path.join(os.path.dirname(__file__), "isotopes_reactions/reac_id.json"), "r"
-    )
-)
+with open(os.path.join(_DATA_DIR, "reac_id.json"), "r") as _f:
+    reac_trad = json.load(_f)
 reac_trad_inv = {val: key for key, val in reac_trad.items()}
 
-iso_z = json.load(
-    open(os.path.join(os.path.dirname(__file__), "isotopes_reactions/iso_id.json"), "r")
-)
+with open(os.path.join(_DATA_DIR, "iso_id.json"), "r") as _f:
+    iso_z = json.load(_f)
 iso_z_inv = {val: key for key, val in iso_z.items()}
 # ------------------------------------------------
 
@@ -70,8 +107,15 @@ def format_comac_to_dataframe(input_path: str):
 
     for file in os.listdir(cov_root):
 
+        if not os.path.isfile(os.path.join(cov_root, file)):
+            continue
+
         with open(os.path.join(cov_root, file), "r") as f:
             lines = f.readlines()
+
+        if len(lines) < 2:
+            warn(f"COMAC file {file} is empty or truncated - it is ignored.")
+            continue
 
         group_nb = len(lines[1].split())  # ! Important assumption !
 
@@ -109,23 +153,20 @@ def format_comac_to_dataframe(input_path: str):
                     dikt_cov["REAC_H"].pop()
                     continue
 
-                stds_v = [float(x) / 100 for x in lines[i_line + 1].split()]
-                stds_h = [float(x) / 100 for x in lines[i_line + 2].split()]
+                stds_v = np.array([float(x) / 100 for x in lines[i_line + 1].split()])
+                stds_h = np.array([float(x) / 100 for x in lines[i_line + 2].split()])
 
-                corr_vals = [
-                    [float(val) for val in x.split()]
-                    for x in lines[i_line + 3 : i_line + group_nb + 3]
-                ]
+                corr_vals = np.array(
+                    [
+                        [float(val) for val in x.split()]
+                        for x in lines[i_line + 3 : i_line + group_nb + 3]
+                    ]
+                )
 
-                std_vals = corr_vals[:]
-                for line_idx, corr_row in enumerate(corr_vals):
-                    for col_idx, val in enumerate(corr_row):
+                # cov_ij = corr_ij * std_v_i * std_h_j
+                cov_vals = np.round(corr_vals * np.outer(stds_v, stds_h), 13)
 
-                        std_vals[line_idx][col_idx] = round(
-                            val * stds_h[col_idx] * stds_v[line_idx], 13
-                        )
-
-                dikt_cov["STD"].append(std_vals)
+                dikt_cov["STD"].append(cov_vals.tolist())
 
     cov_df = pd.DataFrame(dikt_cov)
 
@@ -168,7 +209,8 @@ def format_gendf_to_dataframe(input_path: Path):
     reac_trad_gendf_inv = {val: key for key, val in reac_trad_gendf.items()}
 
     dikt_cov = {"ISO_H": [], "REAC_H": [], "ISO_V": [], "REAC_V": [], "STD": []}
-    dikt_100 = {"ISO_H": [], "REAC_H": [], "ISO_V": [], "REAC_V": [], "STD": []}
+    e_bins = []
+    group_nb = None
 
     cov_root = os.path.join(input_path)
 
@@ -191,7 +233,12 @@ def format_gendf_to_dataframe(input_path: Path):
         iso_1_id = file.split("_")[0][:-1]
         iso_2_id = iso_1_id
 
-        group_nb = int(lines[2].split()[2])
+        file_group_nb = int(lines[2].split()[2])
+        if group_nb is not None and file_group_nb != group_nb:
+            raise errors.UserInputError(
+                f"All GENDF files of {cov_root} must share the same energy group number ({file} has {file_group_nb} groups, previous files have {group_nb})."
+            )
+        group_nb = file_group_nb
 
         grep_data = False
         val_tot_nb, start_x_idx, start_y_idx = None, None, None
@@ -303,15 +350,7 @@ def format_gendf_to_dataframe(input_path: Path):
                     continue
 
                 for val_str in splited_part:
-                    val = _parse_endf_float(val_str)
-
-                    if val > 100:
-                        dikt_100["ISO_H"].append(int(iso_1_id))
-                        dikt_100["REAC_H"].append(int(iMT))
-                        dikt_100["ISO_V"].append(int(iso_2_id))
-                        dikt_100["REAC_V"].append(int(reac_2_id))
-                        dikt_100["STD"].append(val)
-                    vals.append(val)
+                    vals.append(_parse_endf_float(val_str))
 
                 if len(vals) == val_tot_nb:
 
@@ -799,11 +838,14 @@ def condense_sdf(input_sdf_path: str, output_ebins: list, output_sdf_path: str):
         raise errors.UserInputError(
             f"Path {input_sdf_path} is not a file. Select a valid SDF file."
         )
+    if not isinstance(output_sdf_path, (str, os.PathLike)):
+        raise errors.UserInputError(
+            "output_sdf_path must be a valid path to write the condensed SDF file."
+        )
 
     with open(input_sdf_path, "r") as f:
         lines_sensi = f.readlines()
-        if output_sdf_path != None:
-            lines_output = lines_sensi[:]
+    lines_output = lines_sensi[:]
 
     group_nb = int(lines_sensi[1].split()[0])
 
@@ -817,6 +859,8 @@ def condense_sdf(input_sdf_path: str, output_ebins: list, output_sdf_path: str):
         headers_length = 6
         headers_line_nb = 2
         block_length = headers_line_nb - 1 + ceil(group_nb / 5)
+    # Only the TSUNAMI-B format contains a group-wise standard deviation block
+    has_std_block = formatting == "TSUNAMI-B"
 
     for i, line in enumerate(lines_sensi):
         if line.startswith("energy boundaries"):
@@ -888,8 +932,8 @@ def condense_sdf(input_sdf_path: str, output_ebins: list, output_sdf_path: str):
             return False
 
         if formatting == "TSUNAMI-B":
-            if (
-                not len(lines_sensi[i + 1].split()) == 2
+            if not (
+                len(lines_sensi[i + 1].split()) == 2
                 and len(lines_sensi[i + 2].split()) == 4
             ):
                 return False
@@ -921,25 +965,8 @@ def condense_sdf(input_sdf_path: str, output_ebins: list, output_sdf_path: str):
                     ]
                 ).split()
             ]
-            stds = [
-                float(x)
-                for x in "".join(
-                    lines_sensi[
-                        i
-                        + headers_line_nb
-                        + ceil(group_nb / 5) : i
-                        + headers_line_nb
-                        + ceil(group_nb / 5) * 2
-                    ]
-                ).split()
-            ]
-
             sensis = condense_binning(sensis, i_ebins=energy_bins, o_ebins=output_ebins)
-            stds = condense_binning(stds, i_ebins=energy_bins, o_ebins=output_ebins)
-
-            sensis, stds = [f"{sensi:.6E}" for sensi in sensis], [
-                f"{std:.6E}" for std in stds
-            ]
+            sensis = [f"{sensi:.6E}" for sensi in sensis]
 
             text = ""
             for idx, sensi in enumerate(sensis):
@@ -948,13 +975,31 @@ def condense_sdf(input_sdf_path: str, output_ebins: list, output_sdf_path: str):
                 text += f"{sensi: >14}"
             text += "\n"
 
-            for idx, std in enumerate(stds):
-                if idx > 0 and idx % 5 == 0:
-                    text += "\n"
-                text += f"{std: >14}"
-            text += "\n"
+            if has_std_block:
+                stds = [
+                    float(x)
+                    for x in "".join(
+                        lines_sensi[
+                            i
+                            + headers_line_nb
+                            + ceil(group_nb / 5) : i
+                            + headers_line_nb
+                            + ceil(group_nb / 5) * 2
+                        ]
+                    ).split()
+                ]
+                # Group-wise standard deviations are combined quadratically
+                stds = condense_binning(
+                    stds, i_ebins=energy_bins, o_ebins=output_ebins, std=True
+                )
+                for idx, std in enumerate(stds):
+                    if idx > 0 and idx % 5 == 0:
+                        text += "\n"
+                    text += f"{std:.6E}".rjust(14)
+                text += "\n"
 
-            for idx in range(ceil(group_nb / 5) * 2):
+            nb_value_lines = ceil(group_nb / 5) * (2 if has_std_block else 1)
+            for idx in range(nb_value_lines):
                 if idx == 0:
                     lines_output[i + headers_line_nb + idx] = text
                 else:
@@ -1064,8 +1109,8 @@ def format_sensi_to_dataframe(
             return False
 
         if formatting == "TSUNAMI-B":
-            if (
-                not len(lines_sensi[i + 1].split()) == 2
+            if not (
+                len(lines_sensi[i + 1].split()) == 2
                 and len(lines_sensi[i + 2].split()) == 4
             ):
                 return False
@@ -1074,6 +1119,31 @@ def format_sensi_to_dataframe(
                 return False
 
         return True
+
+    def convert_mcnp_iso_reac(line_split, iso, reac):
+        """Convert MCNP isotope/reaction IDs. Returns None if the reaction must be skipped."""
+        mcnp_iso = line_split[0].split(".")[0]
+        if mcnp_iso.isdigit():
+            iso = int(mcnp_iso)
+
+        if mcnp_iso in mcnp_iso_sab.keys():
+            warn(
+                f"MCNP SDF format: Isotope {line_split[0]} with S-ab included converted to {mcnp_iso_sab[mcnp_iso]}."
+            )
+            iso = mcnp_iso_sab[mcnp_iso]
+
+        if reac in mcnp_reac_except.keys():
+            warn(
+                f"MCNP SDF format: Reaction ID {reac} converted to {mcnp_reac_except[reac]} for isotope {line_split[0]} ({iso})."
+            )
+            reac = mcnp_reac_except[reac]
+        elif reac < 0:
+            warn(
+                f"MCNP SDF format: the following reaction is not taken into account : reaction isotope {line_split[1]} ({reac}), isotope {line_split[0]} ({iso})."
+            )
+            return None
+
+        return iso, reac
 
     sensi_profiles_nb = int(lines_sensi[2].split()[0])
     count_sensi_profiles = 0
@@ -1088,6 +1158,9 @@ def format_sensi_to_dataframe(
         line_split = line.split()
 
         if detect_header(line_split, i):
+
+            if count_sensi_profiles == sensi_profiles_nb:
+                break
 
             pass_line = block_length
             count_sensi_profiles += 1
@@ -1131,33 +1204,15 @@ def format_sensi_to_dataframe(
                 reac = int(line_split[3])
                 iso = int(line_split[2])
                 if mcnp:
-                    try:
-                        iso = int(line_split[0].split(".")[0])
-
-                    except:
-                        None
-
-                    if line_split[0].split(".")[0] in mcnp_iso_sab.keys():
-                        warn(
-                            f"MCNP SDF format: Isotope {line_split[0]} with S-ab included converted to {mcnp_iso_sab[line_split[0].split('.')[0]]}."
-                        )
-                        iso = mcnp_iso_sab[line_split[0].split(".")[0]]
-
-                    if reac in mcnp_reac_except.keys():
-                        warn(
-                            f"MCNP SDF format: Reaction ID {reac} converted to {mcnp_reac_except[reac]} for isotope {line_split[0]} ({iso})."
-                        )
-                        reac = mcnp_reac_except[reac]
-                    elif reac < 0:
-                        warn(
-                            f"MCNP SDF format: the following reaction is not taken into account : reaction isotope {line_split[1]} ({reac}), isotope {line_split[0]} ({iso})."
-                        )
-                        break
+                    converted = convert_mcnp_iso_reac(line_split, iso, reac)
+                    if converted is None:
+                        continue
+                    iso, reac = converted
 
                 occurrence_idx = None
-                for i in range(len(dikt_sensi["ISO"])):
-                    if dikt_sensi["ISO"][i] == iso and dikt_sensi["REAC"][i] == reac:
-                        occurrence_idx = i
+                for k in range(len(dikt_sensi["ISO"])):
+                    if dikt_sensi["ISO"][k] == iso and dikt_sensi["REAC"][k] == reac:
+                        occurrence_idx = k
                         break
 
                 if occurrence_idx != None:
@@ -1241,34 +1296,13 @@ def format_sensi_to_dataframe(
                 reac = int(line_split[3])
                 iso = int(line_split[2])
                 if mcnp:
-                    try:
-                        iso = int(line_split[0].split(".")[0])
-
-                    except:
-                        None
-
-                    if line_split[0].split(".")[0] in mcnp_iso_sab.keys():
-                        warn(
-                            f"MCNP SDF format: Isotope {line_split[0]} with S-ab included converted to {mcnp_iso_sab[line_split[0].split('.')[0]]}."
-                        )
-                        iso = mcnp_iso_sab[line_split[0].split(".")[0]]
-
-                    if reac in mcnp_reac_except.keys():
-                        warn(
-                            f"MCNP SDF format: Reaction ID {reac} converted to {mcnp_reac_except[reac]} for isotope {line_split[0]} ({iso})."
-                        )
-                        reac = mcnp_reac_except[reac]
-                    elif reac < 0:
-                        warn(
-                            f"MCNP SDF format: the following reaction is not taken into account : reaction isotope {line_split[1]} ({reac}), isotope {line_split[0]} ({iso})."
-                        )
-                        break
+                    converted = convert_mcnp_iso_reac(line_split, iso, reac)
+                    if converted is None:
+                        continue
+                    iso, reac = converted
 
                 if (iso, reac) not in iso_reac_micro_region:
                     iso_reac_micro_region.append((iso, reac))
-
-        if count_sensi_profiles == sensi_profiles_nb:
-            break
 
     for iso_reac in iso_reac_micro_region:
         if iso_reac not in zip(dikt_sensi["ISO"], dikt_sensi["REAC"]):
@@ -1485,33 +1519,29 @@ def get_common_iso_reac_list(
 ):
     default_reac_list = [int(x) for x in reac_trad.keys() if x != "1"]
 
+    def to_iso_id(iso):
+        if isinstance(iso, (int, np.integer)):
+            return int(iso)
+        return convert_iso_string_to_id(iso)
+
+    def to_reac_id(reac):
+        if isinstance(reac, (int, np.integer)):
+            return int(reac)
+        if str(reac).upper() not in reac_trad_inv:
+            raise errors.UserInputError(f"The reaction '{reac}' is not recognized.")
+        return int(reac_trad_inv[str(reac).upper()])
+
+    # Work on copies: the caller's lists must not be modified
     if reac_list == None:
         reac_list = default_reac_list
-
+    else:
+        reac_list = [to_reac_id(reac) for reac in reac_list]
     if iso_list != None:
-        for i, iso in enumerate(iso_list):
-            if not isinstance(iso, int):
-                iso_list[i] = convert_iso_string_to_id(iso)
+        iso_list = [to_iso_id(iso) for iso in iso_list]
     if exclude_iso != None:
-        for i, iso in enumerate(exclude_iso):
-            if not isinstance(iso, int):
-                exclude_iso[i] = convert_iso_string_to_id(iso)
+        exclude_iso = [to_iso_id(iso) for iso in exclude_iso]
     if exclude_reac != None:
-        for i, reac in enumerate(exclude_reac):
-            if not isinstance(reac, int):
-                if reac.upper() not in reac_trad_inv:
-                    raise errors.UserInputError(
-                        f"The reaction '{reac}' is not recognized."
-                    )
-                exclude_reac[i] = int(reac_trad_inv(reac.upper()))
-    if reac_list != None:
-        for i, reac in enumerate(reac_list):
-            if not isinstance(reac, int):
-                if reac.upper() not in reac_trad_inv:
-                    raise errors.UserInputError(
-                        f"The reaction '{reac}' is not recognized."
-                    )
-                reac_list[i] = int(reac_trad_inv(reac.upper()))
+        exclude_reac = [to_reac_id(reac) for reac in exclude_reac]
     if iso_reac_list != None:
         for i, (iso, reac) in enumerate(iso_reac_list):
             if not isinstance(iso, int):
@@ -2463,7 +2493,11 @@ def calcul_Ck(
             cases_list=cases, iso_reac_list=iso_reac_list
         )
 
-        cov_mat = np.substract(cov_data.cov_mat, cov_data.cov_mat_delta)
+        cov_mat = getattr(cov_data, "cov_mat_post", None)
+        if cov_mat is None:
+            raise errors.UserInputError(
+                "The Assimilation object has no posterior covariance matrix (GLLSM assimilation not performed)."
+            )
 
         check_dimmensions(
             casename=cases[0].casename,
@@ -2776,7 +2810,11 @@ def compare_sensitivities(
     tol_between_sensi_percent=0.0,
     results_format="terminal",
 ):
-    """Compare integral sensitivities for each isotope-reaction and display values outside sigma_target sigma"""
+    """Compare integral sensitivities for each isotope-reaction and display values outside sigma_target sigma.
+
+    results_format : "terminal" (print the disagreeing pairs and return the DataFrame),
+    "dataframe" or "string". Returns None if every pair is in agreement.
+    """
 
     if isinstance(case1, (Path, str)):
         case1 = classes.Case(sdf_path=case1)
@@ -2799,7 +2837,7 @@ def compare_sensitivities(
     if sigma_nb_target < 0.0:
         raise errors.SensInputError("value for sigma_target must be positive")
 
-    list_values_results = ["dataframe", "string"]
+    list_values_results = ["terminal", "dataframe", "string"]
     if results_format not in list_values_results:
         raise errors.SensInputError(
             f"value of results_format must be choosen in {list_values_results}"
@@ -2921,7 +2959,18 @@ def compare_sensitivities(
             results = str(case_not_in_agreement_reduce)
         elif results_format == "dataframe":
             results = case_not_in_agreement_reduce
+        elif results_format == "terminal":
+            write_and_print(
+                f"Sensitivities not in agreement within {sigma_nb_target} sigma:\n{case_not_in_agreement_reduce}",
+                bypass_verbose=True,
+            )
+            results = case_not_in_agreement_reduce
     else:
+        if results_format == "terminal":
+            write_and_print(
+                f"All common sensitivities are in agreement within {sigma_nb_target} sigma.",
+                bypass_verbose=True,
+            )
         results = None
 
     return results
@@ -2933,7 +2982,7 @@ def compare_row(row1, row2, sigma_nb_target):
         row2["SENSI_INTEGRAL"],
         row1["STD_INTEGRAL"],
         row2["STD_INTEGRAL"],
-        sigma_nb_target=4,
+        sigma_nb_target=sigma_nb_target,
     )
 
 
@@ -2942,6 +2991,7 @@ def is_values_in_agreement(val1, val2, sigma1, sigma2, sigma_nb_target):
 
     if val1 < val2:
         val1, val2 = val2, val1
+        sigma1, sigma2 = sigma2, sigma1
 
     if (val1 - sigma_nb_target * sigma1) <= (val2 + sigma_nb_target * sigma2):
         return True
@@ -3616,9 +3666,10 @@ def sort_case_sensitivities(
     if not iso_list:
         iso_list = list({isotope for isotope, _ in iso_reac_pairs})
     else:
-        for i, iso in enumerate(iso_list):
-            if not isinstance(iso, int):
-                iso_list[i] = convert_iso_string_to_id(iso)
+        iso_list = [
+            iso if isinstance(iso, int) else convert_iso_string_to_id(iso)
+            for iso in iso_list
+        ]
 
     if not reac_list:
         reac_list = list({reaction for _, reaction in iso_reac_pairs})
@@ -3632,9 +3683,6 @@ def sort_case_sensitivities(
     for isotope, reaction in iso_reac_pairs:
         try:
             if isotope in iso_list and reaction in reac_list:
-                dict_data["ISO"].append(isotope)
-                dict_data["REAC"].append(reaction)
-
                 sensi_values = case.get_filtered_sensitivity_by_energy_region(
                     isotope,
                     reaction,
@@ -3653,6 +3701,8 @@ def sort_case_sensitivities(
                 max_index, max_value = max(
                     enumerate(sensi_values), key=lambda x: np.abs(x[1])
                 )
+                dict_data["ISO"].append(isotope)
+                dict_data["REAC"].append(reaction)
                 dict_data["MAX_SENSI_VALUE"].append(max_value)
                 dict_data["ENERGY_BINS"].append(
                     [energy_bins[max_index], energy_bins[max_index + 1]]

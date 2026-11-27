@@ -1,14 +1,24 @@
 import os, re, sys, time, inspect
 from functools import wraps
-from importlib.metadata import version
 
-global LOG_DIR
-global VERBOSE
-global session_init
+from .version import __version__
+
+__all__ = ["log_exec", "warn", "write_and_print"]
+
+PKG_NAME = "calins"
 
 LOG_DIR = None
 VERBOSE = True
 session_init = False
+
+
+def ensure_session():
+    """Initialise the log directory and write the session header once."""
+    global session_init
+
+    if not session_init:
+        session_init = True
+        init_session(pkg_name=PKG_NAME)
 
 
 def init_log_dir():
@@ -46,11 +56,6 @@ def check_folder_space():
 def init_big_header(pkg_name):
     len_header = 90
 
-    try:
-        __version__ = version(pkg_name)
-    except:
-        __version__ = f"no-version-found"
-
     pkg_fullname = f"{pkg_name} v. {__version__}"
     first_line = f"{len_header*'_'}" + "\n" + f"|{(len_header-2)*' '}|"
     end_line = f"|{(len_header-2)*'_'}|"
@@ -71,6 +76,11 @@ def init_big_header(pkg_name):
 
 
 def write_in_log(msg, type=None):
+    if LOG_DIR is None:
+        ensure_session()
+        if LOG_DIR is None:  # LOG_DIR reset by the user after the session start
+            init_log_dir()
+
     with open(
         os.path.join(LOG_DIR, f'CALINS_{time.strftime("%Y-%m-%d")}.log'),
         "a",
@@ -102,14 +112,7 @@ def write_and_print(msg, type=None, bypass_verbose=False):
 
 
 def warn(msg, bypass_verbose=False):
-    global session_init
-
-    if not session_init:
-        session_init = True
-        pkg_name = os.path.basename(
-            os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-        )
-        init_session(pkg_name=pkg_name)
+    ensure_session()
 
     write_and_print(msg, "WARNING", bypass_verbose=bypass_verbose)
 
@@ -125,12 +128,7 @@ def log_exec():
 
         @wraps(func)
         def log_exec_wrapper(*args, **kwargs):
-            global session_init
-
-            if not session_init:
-                session_init = True
-                pkg_name = func.__module__.split(".")[0]
-                init_session(pkg_name=pkg_name)
+            ensure_session()
 
             func_args = inspect.signature(func).bind(*args, **kwargs).arguments
 

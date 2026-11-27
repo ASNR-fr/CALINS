@@ -1,8 +1,9 @@
-import unittest, os, sys, time
+import unittest, os, time
 import pandas as pd
 
-sys.path.append(os.path.join(os.path.dirname(__file__), ".."))
+# sys.path and LOG_DIR are configured in conftest.py
 import calins as cl
+from tests.conftest import make_bench_variants
 
 
 TEST_INPUTS_ROOT = os.path.join(os.path.dirname(__file__), "test_inputs")
@@ -41,19 +42,16 @@ class TestFunctions(unittest.TestCase):
     def test_formatage(self):
 
         # --- Test format_scale_txt_to_dataframe with empty file
-        try:
+        with self.assertRaises(IndexError):
             cl.format_scale_txt_to_dataframe(os.path.join(TEST_INPUTS_ROOT, "empty_file.txt"))
-        except IndexError as e:
-            print("Test successfull empty file :", str(e))
 
         # --- Test formatting cov data - SCALE
-        if len(cov_dataf_1_scale_tuple[0]["STD"]) != 0:
-            print("Test successfull for reading covariances file (type COVERX txt)")
+        self.assertGreater(len(cov_dataf_1_scale_tuple[0]["STD"]), 0)
 
         # --- Test formatting cov data - COMAC
         cov_comac_proper_path_2 = os.path.join(TEST_INPUTS_ROOT, "cov_proper_2_comac")
         cov_dataf_2_comac = cl.format_comac_to_dataframe(cov_comac_proper_path_2)
-        print("Test successfull for reading covariances file (type COMAC)")
+        self.assertFalse(cov_dataf_2_comac[0].empty)
 
         # --- Test NDCovariances object creation
         cov_obj_scale = cl.NDCovariances(input_path=cov_scale_proper_path_1, format="coverx_text")
@@ -62,7 +60,6 @@ class TestFunctions(unittest.TestCase):
         self.assertIsNotNone(cov_obj_scale.iso_reac_list)
         self.assertIsInstance(cov_obj_scale.iso_reac_list, list)
         # --- Test for setter and getter on cl.NDCovariances.cov_dataf and cl.NDCovariances.iso_reac_list
-        print(cov_obj_scale.cov_dataf)
         cov_obj_scale.cov_dataf.at[1, "ISO_H"] = 30000
         cov_obj_scale.cov_dataf.at[1, 'ISO_V'] = 30000
         cov_obj_scale.cov_dataf = cov_obj_scale.cov_dataf.copy()
@@ -76,11 +73,9 @@ class TestFunctions(unittest.TestCase):
         self.assertIsInstance(cov_obj_comac.iso_reac_list, list)
         print("Test successfull for creating NDCovariances object (COMAC)")
 
-        try:
-            cov_comac_corrupted_path_1 = os.path.join(TEST_INPUTS_ROOT, "cov_corrupted_2_comac")
+        cov_comac_corrupted_path_1 = os.path.join(TEST_INPUTS_ROOT, "cov_corrupted_2_comac")
+        with self.assertRaises(cl.EmptyParsingError):
             cl.format_comac_to_dataframe(cov_comac_corrupted_path_1)
-        except cl.EmptyParsingError as e:
-            print("Test successfull for COMAC matrix corrupted :", str(e))
 
         # --- Test SDF formatting with addition of sensitivities for equal isotope and reaction numbers (typically H1 and H1-H2O)
         sensi_df = cl.format_sensi_to_dataframe(input_sdf_path=sensi_proper_path_3, std=True)
@@ -96,9 +91,9 @@ class TestFunctions(unittest.TestCase):
         # --- export sensi
         sensi_case_1.export_to_html(output_html_path="./sensi_test.html")
 
-        # --- Test condense sdf
+        # --- Test condense sdf (output written in the temporary working directory)
         input_path = os.path.join(TEST_INPUTS_ROOT, "sensi_proper_1.sdf")
-        output_path = os.path.join(TEST_INPUTS_ROOT, "sensi_proper_1_condensed.sdf")
+        output_path = os.path.join(os.getcwd(), "sensi_proper_1_condensed.sdf")
 
         cl.condense_sdf(input_sdf_path=input_path, output_ebins=[2.000000e07, 1.000000e-05], output_sdf_path=output_path)
         sensi_case_1_condensed = cl.format_sensi_to_dataframe(input_sdf_path=output_path)
@@ -114,11 +109,6 @@ class TestFunctions(unittest.TestCase):
         )
 
         self.assertDataframeEqual(wanted_df, sensi_case_1_condensed)
-
-        print("Test successfull for SDF file condensation")
-
-        if os.path.exists(output_path):
-            os.remove(output_path)
 
         # --- Test for setter and getter on cl.Case.sensitivities
         appl_case = cl.Case(sdf_path=sensi_proper_path_1)
@@ -217,11 +207,14 @@ class TestFunctions(unittest.TestCase):
         prior_unc = cl.calcul_uncertainty(appl_case=sensi_proper_path_3, cov_data=cov_1_nd)
         self.assertAlmostEqual(prior_unc.value, 1.12811, places=4)
 
+        log_path = os.path.join(cl.logs.LOG_DIR, f'CALINS_{time.strftime("%Y-%m-%d")}.log')
+        with open(log_path, "r") as f:
+            nb_lines_before = len(f.readlines())
         cl.calcul_uncertainty(appl_case=sensi_proper_path_3, cov_data=cov_1_nd)
-        with open(os.path.join(cl.logs.LOG_DIR, f'CALINS_{time.strftime("%Y-%m-%d")}.log'), "r") as f:
-            warn_line = f.readlines()[-4]
+        with open(log_path, "r") as f:
+            new_lines = f.readlines()[nb_lines_before:]
 
-        self.assertEqual(warn_line.split()[2], "WARNING")
+        self.assertTrue(any("WARNING" in line for line in new_lines))
 
         prior_unc.export_to_html(output_html_path="./prior_unc_test.html")
 
@@ -229,15 +222,13 @@ class TestFunctions(unittest.TestCase):
 
     def test_assimilation(self):
         # --- Test wrong isotope list as input
-        try:
-            assim = cl.Assimilation(
+        with self.assertRaises(cl.UserInputError):
+            cl.Assimilation(
                 benchmarks_list=[sensi_proper_path_1],
                 appl_case=sensi_proper_path_2,
                 cov_data=cov_1_nd,
                 iso_reac_list=[("3", "1"), ("3", "2")],
             )
-        except cl.UserInputError as e:
-            print("Test successfull for wrong input iso_reac_list :", str(e))
 
         # --- Test calculation
         assim = cl.Assimilation(benchmarks_list=[sensi_proper_path_2], appl_case=sensi_proper_path_1, cov_data=cov_1_nd)
@@ -363,15 +354,18 @@ class TestFunctions(unittest.TestCase):
         self.assertAlmostEqual(assim2.USL_parametric["beta"], 0.010050, places=6)
         self.assertAlmostEqual(assim2.USL_parametric["kappa"], 7.6559, places=4)
 
-        # Shapiro-Wilk: with >= 3 benchmarks, normality test should produce a result
-        self.assertIsNotNone(assim2.USL_parametric["shapiro_pvalue"])
+        # Shapiro-Wilk: the 3 test benchmarks share the same keff (constant k_tilde),
+        # the test is not applicable -> None (instead of NaN)
+        self.assertIsNone(assim2.USL_parametric["shapiro_pvalue"])
+        self.assertIsNone(assim2.USL_parametric["normality_passed"])
 
         print("Test successfull for USL parametric method")
 
     def test_USL_parametric_normality_test(self):
-        """Test that Shapiro-Wilk normality test runs with enough benchmarks."""
+        """Test that Shapiro-Wilk normality test runs with enough (non identical) benchmarks."""
+        bench_paths = make_bench_variants(os.getcwd(), [1.001, 1.004, 1.006, 1.010])
         assim = cl.Assimilation(
-            benchmarks_list=[sensi_proper_path_2, sensi_proper_path_4, sensi_proper_path_3],
+            benchmarks_list=bench_paths,
             appl_case=sensi_proper_path_1,
             cov_data=cov_1_nd,
         )
@@ -524,7 +518,8 @@ class TestFunctions(unittest.TestCase):
         self.assertIsInstance(assim.USL_trending, dict)
         expected_keys = {
             "beta_0", "beta_1", "beta_x", "sigma_beta_x", "S_p",
-            "sigma_fit", "sigma_bar", "S_xx", "x_bar", "k_bar", "x_eval",
+            "sigma_fit", "sigma_bar", "S_xx", "x_bar", "x_bar_unw", "F_val",
+            "population_term", "k_bar", "x_eval",
             "Delta_m", "calculational_margin", "USL", "N", "confidence",
             "coverage", "t_fit", "t_critical", "trend_significant",
         }

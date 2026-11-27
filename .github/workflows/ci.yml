@@ -18,10 +18,10 @@ jobs:
       - name: Install dependencies
         run: |
           pip install -r requirements.txt
-          pip install pytest
+          pip install pytest pytest-cov
 
       - name: Run unit tests
-        run: pytest ./tests/test_unit.py
+        run: pytest tests --cov=calins --cov-report=term-missing
 
       - name: Tests done
         run: echo "Tests done."

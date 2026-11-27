@@ -33,3 +33,10 @@ version = {attr = "calins.src.version.__version__"}
 
 [project.urls]
 github="https://github.com/ASNR-fr/CALINS"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.coverage.run]
+source = ["calins"]
+

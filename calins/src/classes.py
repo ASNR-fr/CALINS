@@ -16,11 +16,10 @@ from importlib.metadata import version
 
 from . import methods, errors, plots
 from . import class_plot_helpers as cph
-from logs import log_exec, warn, write_and_print
+from .logs import log_exec, warn, write_and_print
+from .version import __version__
 
-global HTML_intro
-global HTML_tab
-global HTML_end
+__all__ = ["Case", "NDCovariances", "Assimilation", "Uncertainty", "Bias"]
 
 HTML_intro, HTML_tab, HTML_end = (
     plots.HTML_intro.copy(),
@@ -28,9 +27,6 @@ HTML_intro, HTML_tab, HTML_end = (
     plots.HTML_end.copy(),
 )
 
-global plotlyjs_fig_include
-global OFFLINE_EXPORT
-global OFFLINE_CONTROL
 OFFLINE_EXPORT = False
 OFFLINE_CONTROL = False
 plotlyjs_fig_include = "cdn"
@@ -39,33 +35,43 @@ block_margin = 20
 
 
 __pkg_name__ = methods.__package__.split(".")[0]
-try:
-    __version__ = version(__pkg_name__)
-except:
-    __version__ = f"no-version-found"
 
-global pkg_fullname
 pkg_fullname = f"{__pkg_name__} v. {__version__}"
 
 
 def offline_control():
+    """Synchronise the HTML header and the plotly.js inclusion mode with OFFLINE_EXPORT."""
     global OFFLINE_CONTROL
     global plotlyjs_fig_include
     global HTML_intro
-    if OFFLINE_EXPORT and not OFFLINE_CONTROL:
+    if OFFLINE_EXPORT:
+        if not OFFLINE_CONTROL:
+            plotly_js = "<script type='text/javascript'>\n"
+            plotly_js += po.get_plotlyjs() + "\n"
+            plotly_js += "</script>\n"
+            HTML_intro = [
+                line + plotly_js if re.search("<head>", line) else line
+                for line in plots.HTML_intro
+            ]
+            OFFLINE_CONTROL = True
         plotlyjs_fig_include = False
-        plotly_js = "<script type='text/javascript'>\n"
-        plotly_js += po.get_plotlyjs() + "\n"
-        plotly_js += "</script>\n"
-        for i, line in enumerate(HTML_intro):
-            if re.search("<head>", line):
-                HTML_intro[i] = line + plotly_js
-                OFFLINE_CONTROL = True
     else:
-        HTML_intro = plots.HTML_intro
+        HTML_intro = plots.HTML_intro.copy()
+        OFFLINE_CONTROL = False
         plotlyjs_fig_include = "cdn"
 
     return None
+
+
+def _inv_spd(mat):
+    """Inverse of a symmetric positive-definite matrix through its Cholesky decomposition."""
+    try:
+        L_inv = np.linalg.inv(np.linalg.cholesky(mat))
+    except np.linalg.LinAlgError as e:
+        msg = "The covariance data you chose lead to a non-invertible (or non positive-definite) matrix. The assimilation process is not possible."
+        write_and_print(f"ERROR : {msg}")
+        raise errors.CalinsError(msg) from e
+    return L_inv.T @ L_inv
 
 
 class Case:
@@ -1216,8 +1222,8 @@ class NDCovariances:
             if self.e_bins != []:
                 for idx, e_bin in enumerate(self.e_bins):
                     if idx > 0 and idx % 5 == 0:
-                        e_bin = "{:.7E}".format(e_bin)
                         output_file.write("\n")
+                    e_bin = "{:.7E}".format(e_bin)
                     output_file.write(f"{e_bin: >15}")
                 output_file.write("\n")
             else:
@@ -1593,6 +1599,10 @@ class Assimilation:
         self.output_html_path = output_html_path
 
         self.Ck_threshold = Ck_threshold
+        if Ck_threshold != None and appl_case == None:
+            raise errors.UserInputError(
+                "Ck_threshold requires an application case (Ck is computed between the application case and the benchmarks)."
+            )
 
         self.targetted_chi2 = targetted_chi2
 
@@ -1688,6 +1698,11 @@ class Assimilation:
         self.MOS = MOS
         self.gllsm = gllsm
         self.validation_methods = validation_methods
+        if self.appl_case == None and self.validation_methods:
+            # Whisper and trending methods are built on the application/benchmark Ck
+            warn(
+                "No application case: the Whisper and trending validation methods (based on the application/benchmarks similarity Ck) are disabled."
+            )
 
         self.calcul_SexpW0SexpT()
         self.calcul_prior_uncertainty()
@@ -1886,6 +1901,10 @@ class Assimilation:
 
     def calcul_bench_Ck(self):
         # Compute Ck similarity coefficients between the application case and the benchmark cases
+        if self.appl_case == None:
+            self.bench_list["Ck"] = [None] * len(self.bench_cases)
+            return
+
         SexpW0SexpT = self._SexpW0SexpT
         
         norm_sensi_case = self.case_vec @ self.cov_mat @ self.case_vec
@@ -1930,19 +1949,7 @@ class Assimilation:
                         C_SexpW0SexpT_i = np.add(C_i, SexpW0SexpT_i)
 
                         # INVERSION
-                        try:
-                            cholesky = np.linalg.inv(
-                                np.linalg.cholesky(C_SexpW0SexpT_i)
-                            )
-                            C_SexpW0SexpT_inv_i = cholesky.T @ cholesky
-
-                        except:
-                            write_and_print(
-                                "ERROR : The covarariances data you choose leads to an non-invertible matrix (singular matrix). The assimimlation process is not possible."
-                            )
-                            raise Exception(
-                                "ERROR : The covarariances data you choose leads to an non-invertible matrix (singular matrix). The assimimlation process is not possible."
-                            )
+                        C_SexpW0SexpT_inv_i = _inv_spd(C_SexpW0SexpT_i)
 
                         individual_chi2.append(
                             self.prior_chi2 * len(self.bench_cases)
@@ -1950,15 +1957,11 @@ class Assimilation:
                         )
 
                 elif self.filtering_chi2_method == "diagonal":
+                    # delta_CE_vec is relative (C-E)/C, consistently with C_SexpW0SexpT_inv
                     for i in range(len(self.bench_cases)):
 
                         individual_chi2.append(
-                            (
-                                self.bench_cases[i].resp_calc
-                                - self.bench_cases[i].resp_expe
-                            )
-                            ** 2
-                            * C_SexpW0SexpT_inv[i][i]
+                            self.delta_CE_vec[i] ** 2 * C_SexpW0SexpT_inv[i][i]
                         )
 
                 self.bench_list["INDIVIDUAL CHI2"] = individual_chi2
@@ -1971,28 +1974,24 @@ class Assimilation:
                     copy.deepcopy(self.bench_sensi_mat),
                     copy.deepcopy(self.delta_CE_vec),
                 )
+                # Positions (in bench_list) of the benchmarks still used
+                remaining_rows = list(range(len(self.bench_cases)))
                 for i in range(len(self.bench_cases)):
 
                     if len(chi2_list) == 1:
                         raise errors.UserInputError(
                             "Your Chi2 filtering threshold is leading to the removal of every benchmark case of your list. Please, choose other benchmark cases, or increasing your threshold."
                         )
-                    indiv_chi2_idx = chi2_list.index(max(chi2_list))
+                    indiv_chi2_idx = int(np.argmax(chi2_list))
+                    removed_row = self.bench_list.index[
+                        remaining_rows.pop(indiv_chi2_idx)
+                    ]
 
-                    bench_path_to_remove = list(
-                        self.bench_list[
-                            self.bench_list["INDIVIDUAL CHI2"] == max(chi2_list)
-                        ]["PATH"]
-                    )[0]
-                    self.bench_list.at[
-                        self.bench_list.index[
-                            self.bench_list["INDIVIDUAL CHI2"] == max(chi2_list)
-                        ][0],
-                        "REMOVED",
-                    ] = True
+                    bench_path_to_remove = self.bench_list.at[removed_row, "PATH"]
+                    self.bench_list.at[removed_row, "REMOVED"] = True
 
                     write_and_print(
-                        f"{2*'    '}Assimilation - Removing benchmark {os.path.basename(bench_path_to_remove)} from assimilation ...\n - Individual Chi2 to remove : {max(chi2_list)}"
+                        f"{2*'    '}Assimilation - Removing benchmark {os.path.basename(bench_path_to_remove)} from assimilation ...\n - Individual Chi2 to remove : {chi2_list[indiv_chi2_idx]}"
                     )
 
                     C_i = np.delete(C_i, (indiv_chi2_idx), axis=0)
@@ -2005,16 +2004,7 @@ class Assimilation:
                     SexpW0SexpT_i = Sexp_i @ W0SexpT_i
                     C_SexpW0SexpT_i = np.add(C_i, SexpW0SexpT_i)
 
-                    try:
-                        cholesky = np.linalg.inv(np.linalg.cholesky(C_SexpW0SexpT_i))
-                        C_SexpW0SexpT_inv_i = cholesky.T @ cholesky
-                    except:
-                        write_and_print(
-                            "ERROR : The covarariances data you choose leads to an non-invertible matrix (singular matrix). The assimimlation process is not possible."
-                        )
-                        raise Exception(
-                            "ERROR : The covarariances data you choose leads to an non-invertible matrix (singular matrix). The assimimlation process is not possible."
-                        )
+                    C_SexpW0SexpT_inv_i = _inv_spd(C_SexpW0SexpT_i)
 
                     chi2 = delta_CE_i @ C_SexpW0SexpT_inv_i @ delta_CE_i.T
                     chi2 = chi2 / len(chi2_list)
@@ -2094,8 +2084,7 @@ class Assimilation:
 
             C_SexpW0SexpT = np.add(self.expe_mat, SexpW0SexpT)
 
-            cholesky = np.linalg.inv(np.linalg.cholesky(C_SexpW0SexpT))
-            C_SexpW0SexpT_inv = cholesky.T @ cholesky
+            C_SexpW0SexpT_inv = _inv_spd(C_SexpW0SexpT)
 
             self.B_mat = W0SexpT @ C_SexpW0SexpT_inv
 
@@ -2112,18 +2101,7 @@ class Assimilation:
         C_SexpW0SexpT = np.add(self.expe_mat, SexpW0SexpT)
 
         # Inversion
-        try:
-            cholesky = np.linalg.inv(np.linalg.cholesky(C_SexpW0SexpT))
-            C_SexpW0SexpT_inv = cholesky.T @ cholesky
-
-        except:
-            # C_SexpW0SexpT_inv = np.linalg.pinv(C_SexpW0SexpT)
-            write_and_print(
-                "ERROR : The covarariances data you choose leads to an non-invertible matrix (singular matrix). The assimimlation process is not possible."
-            )
-            raise Exception(
-                "ERROR : The covarariances data you choose leads to an non-invertible matrix (singular matrix). The assimimlation process is not possible."
-            )
+        C_SexpW0SexpT_inv = _inv_spd(C_SexpW0SexpT)
 
         # Compute a priori global Chi2
         chi2 = self.delta_CE_vec @ C_SexpW0SexpT_inv @ self.delta_CE_vec.T
@@ -2151,7 +2129,9 @@ class Assimilation:
                 self.B_mat @ (self.bench_sensi_mat @ self.cov_mat)
             )
 
-        self.appl_to_bench_weights = self.case_vec @ self.B_mat
+        self.appl_to_bench_weights = (
+            self.case_vec @ self.B_mat if self.appl_case != None else None
+        )
 
         self.cov_mat_post = np.subtract(self.cov_mat, self.cov_mat_delta)
 
@@ -2190,42 +2170,32 @@ class Assimilation:
 
     @log_exec()
     def calcul_post_chi2(self):
-        # Compute a posteriori global chi2
-        len_bench_cases = len([i for i in self.bench_list["REMOVED"] if i == False])
-        expe_mat_post = np.zeros((len_bench_cases, len_bench_cases), dtype=float)
-        delta_CE_vec_post = np.zeros(len_bench_cases, dtype=float)
-        b_present = 0
-        for b in range(len(self.bench_list)):
-            if self.bench_list["REMOVED"][b] == False:
-                sigma_expe = self.bench_list["SIGMA RESP EXPE"].to_list()[b]
-                resp_expe, CE_post = (
-                    self.bench_list["RESP EXPE"].to_list()[b],
-                    self.bench_list["C_POST - E (pcm)"].to_list()[b],
-                )
-                resp_calc_post = resp_expe - CE_post * 1e-5
-                expe_mat_post[b_present, b_present] = sigma_expe**2 / resp_calc_post**2
-                delta_CE_vec_post[b_present] = (
-                    resp_calc_post - self.bench_list["RESP EXPE"].to_list()[b]
-                ) / resp_calc_post
-                b_present += 1
+        # Compute a posteriori global chi2 from the unrounded posterior calculated responses
+        present = [
+            b for b in range(len(self.bench_list)) if self.bench_list["REMOVED"][b] == False
+        ]
+        len_bench_cases = len(present)
+        resp_calc_post = np.asarray(self._resp_calc_post, dtype=float)
+        resp_expe = np.array([self.bench_cases[b].resp_expe for b in present], dtype=float)
+        rel_sigma_expe = (
+            np.array([self.bench_cases[b].sigma_resp_expe for b in present], dtype=float)
+            / resp_calc_post
+        )
+
+        expe_mat_post = np.diag(rel_sigma_expe**2)
+        if self.expe_correlations is not None:
+            corr = self.expe_correlations[np.ix_(present, present)].copy()
+            np.fill_diagonal(corr, 1.0)
+            expe_mat_post = corr * np.outer(rel_sigma_expe, rel_sigma_expe)
+
+        delta_CE_vec_post = (resp_calc_post - resp_expe) / resp_calc_post
 
         SexpW1SexpT = self._SexpW1SexpT
 
         C_SexpW1SexpT = np.add(expe_mat_post, SexpW1SexpT)
 
         # Inversion
-        try:
-            cholesky = np.linalg.inv(np.linalg.cholesky(C_SexpW1SexpT))
-            C_SexpW1SexpT_inv = cholesky.T @ cholesky
-
-        except:
-            # C_SexpW1SexpT_inv = np.linalg.pinv(C_SexpW1SexpT)
-            write_and_print(
-                "ERROR : The covariances data you choose leads to an non-invertible matrix (singular matrix). The assimimlation process is not possible."
-            )
-            raise Exception(
-                "ERROR : The covariances data you choose leads to an non-invertible matrix (singular matrix). The assimimlation process is not possible."
-            )
+        C_SexpW1SexpT_inv = _inv_spd(C_SexpW1SexpT)
 
         # Calcul initial Chi2
         chi2 = delta_CE_vec_post @ C_SexpW1SexpT_inv @ delta_CE_vec_post.T
@@ -2242,28 +2212,21 @@ class Assimilation:
         bench_biases *= -1
 
         bench_CE_post = []
+        self._resp_calc_post = []
         idx_present = 0
         for b in range(len(self.bench_list)):
             bench = self.bench_cases[b]
             if self.bench_list["REMOVED"][b] == False:
-                bench_CE_post.append(
-                    round(
-                        (
-                            (
-                                bench.resp_calc
-                                - bench_biases[idx_present] * bench.resp_calc
-                            )
-                            - bench.resp_expe
-                        )
-                        * 1e5
-                    )
-                )
+                resp_calc_post = bench.resp_calc * (1 - bench_biases[idx_present])
+                self._resp_calc_post.append(resp_calc_post)
+                bench_CE_post.append(round((resp_calc_post - bench.resp_expe) * 1e5))
                 idx_present += 1
             else:
                 bench_CE_post.append("Not calculated")
 
         self.bench_list["C_POST - E (pcm)"] = bench_CE_post
 
+        self.bias = None
         if self.appl_case != None:
             self.bias = Bias(
                 appl_case=self.appl_case,
@@ -2291,18 +2254,6 @@ class Assimilation:
 
         return self.bias_std
 
-    def _coverage_factor_os_tdist(self, coverage=0.95, confidence=0.95, N=None):
-
-        nu = N - 1
-        z_p = norm.ppf(coverage)
-        delta = z_p * np.sqrt(N)
-        t_q = nct.ppf(confidence, df=nu, nc=delta)
-
-        # coverage factor
-        K = t_q / np.sqrt(N)
-
-        return K
-
     @log_exec()
     def calcul_USL_gllsm(self, coverage=0.95, confidence=0.95):
         """GLLSM-based method for USL.
@@ -2317,12 +2268,17 @@ class Assimilation:
         """
         N = len([i for i in self.bench_list["REMOVED"] if i == False])
 
-        if N < 2:
+        if self.bias is None or N < 2:
+            reason = (
+                "no application case"
+                if self.bias is None
+                else f"N = {N} < 2, coverage factor undefined"
+            )
             write_and_print(
-                f"{2*'    '}    -> GLLSM USL = Not calculable (N = {N} < 2, coverage factor undefined)"
+                f"{2*'    '}    -> GLLSM USL = Not calculable ({reason})"
             )
             self.USL_gllsm = {
-                "bias": (self.bias.value / 1e5),
+                "bias": None if self.bias is None else (self.bias.value / 1e5),
                 "std": self.bias_std,
                 "K": None,
                 "calculational_margin": None,
@@ -2334,7 +2290,7 @@ class Assimilation:
             return self.USL_gllsm
 
         bias = self.bias.value / 1e5
-        K = self._coverage_factor_os_tdist(
+        K = self._kappa_tolerance_factor(
             coverage=coverage, confidence=confidence, N=N
         )
         CM = -bias + (K * self.bias_std)
@@ -2372,6 +2328,7 @@ class Assimilation:
     def _kappa_tolerance_factor(self, coverage, confidence, N):
         """Single-sided tolerance factor κ using noncentral t-distribution.
         Guarantees fraction coverage of the population is bounded at confidence level with N benchmarks.
+        Used by both the GLLSM (coverage factor K) and the parametric USL methods.
         """
         nu = N - 1
         z_p = norm.ppf(coverage)
@@ -2451,10 +2408,14 @@ class Assimilation:
         CM = -beta + kappa * sigma_beta + Delta_m
 
         # Shapiro-Wilk normality test on scaled k values
-        if N >= 3:
+        if N >= 3 and np.ptp(k_tilde) > 0:
             stat_sw, pvalue_sw = shapiro(k_tilde)
             normality_passed = bool(pvalue_sw > 0.05)
         else:
+            if N >= 3:
+                warn(
+                    "Parametric USL - all the benchmark scaled k values are identical: the Shapiro-Wilk normality test is not applicable."
+                )
             stat_sw, pvalue_sw = None, None
             normality_passed = None
 
@@ -2737,6 +2698,33 @@ class Assimilation:
         """
         # Get benchmark data for non-removed benchmarks
         k_tilde_all, sigma_all = self._get_scaled_k_and_sigma()
+
+        if self.appl_case == None:
+            write_and_print(
+                f"{2*'    '}Whisper USL = Not calculable (no application case, the Ck weights are undefined)"
+            )
+            self.USL_whisper = {
+                key: None
+                for key in [
+                    "beta_ev",
+                    "Delta_m",
+                    "sigma_beta",
+                    "m",
+                    "m_tilde",
+                    "m0",
+                    "calculational_margin",
+                    "USL",
+                    "ck_max",
+                    "ck_acc",
+                    "w_req",
+                    "w_sum",
+                    "noncoverage_penalty",
+                ]
+            }
+            self.USL_whisper.update(
+                {"N": len(k_tilde_all), "confidence": confidence}
+            )
+            return self.USL_whisper
         betas_all = np.array(
             [k - 1.0 for k in k_tilde_all]
         )  # bias = k_calc/k_bench - 1
@@ -2855,9 +2843,14 @@ class Assimilation:
         k_tilde, sigma = self._get_scaled_k_and_sigma()
         N = len(k_tilde)
 
-        if N < 3:
+        if N < 3 or self.appl_case == None:
+            reason = (
+                "no application case, the trending parameter Ck is undefined"
+                if self.appl_case == None
+                else f"N = {N} < 3, linear regression requires at least 3 points"
+            )
             write_and_print(
-                f"{2*'    '}Trending USL = Not calculable (N = {N} < 3, linear regression requires at least 3 points)"
+                f"{2*'    '}Trending USL = Not calculable ({reason})"
             )
             self.USL_trending = {
                 "beta_0": None,
@@ -2869,6 +2862,9 @@ class Assimilation:
                 "sigma_bar": None,
                 "S_xx": None,
                 "x_bar": None,
+                "x_bar_unw": None,
+                "F_val": None,
+                "population_term": None,
                 "k_bar": None,
                 "x_eval": None,
                 "Delta_m": None,
@@ -2970,6 +2966,9 @@ class Assimilation:
             "sigma_bar": sqrt(sigma_bar_sq),
             "S_xx": S_xx,
             "x_bar": x_bar,
+            "x_bar_unw": x_bar_unw,
+            "F_val": F_val,
+            "population_term": population_term,
             "k_bar": k_bar,
             "x_eval": x_eval,
             "Delta_m": Delta_m,
@@ -3238,27 +3237,36 @@ class Assimilation:
                 ]
 
             table_res = plots.create_html_table(headers=[], lines=[headers_b, results])
+            appl_casename = (
+                self.appl_case.casename
+                if self.appl_case != None
+                else "No application case"
+            )
             write_and_print(
                 "\n"
                 + tabulate(
                     np.array(
-                        [["Casename", *headers], [self.appl_case.casename, *results]]
+                        [["Casename", *headers], [appl_casename, *results]]
                     ).T
                 )
             )
 
-            resp_threshold_2 = (
-                self.appl_case.resp_calc + (self.bias.value / 1e5) + (2 * self.bias_std)
-            )
             usl_gllsm_CM = self.USL_gllsm["calculational_margin"]
             usl_gllsm_K = self.USL_gllsm["K"]
             usl_gllsm_p = self.USL_gllsm["coverage"]
             usl_gllsm_q = self.USL_gllsm["confidence"]
             if self.post_chi2 < 1.2:
 
-                validation_str += f"The adjustment shows an <u>acceptable consistency</u> among the benchmark biases (Χ² a priori : {self.prior_chi2:.2f} < 1.2).<br>"
-                if usl_gllsm_CM is not None and usl_gllsm_K is not None:
-                    validation_str += f"With a coverage parameter K<sub>{usl_gllsm_p*1E2:.0f}/{usl_gllsm_q*1E2:.0f}</sub> of {usl_gllsm_K:.2f} ({usl_gllsm_q*1E2:.0f}% quantile of noncentral t-distribution), there is <u>{usl_gllsm_p*1E2:.0f}% confidence that at least {usl_gllsm_q*1E2:.0f}% of the population of the application responses satisfy:</u><br>\n<b>RESPONSE < Resp<sup>calc</sup> + CM = {self.appl_case.resp_calc + usl_gllsm_CM:.5f} </b><br>\n\
+                validation_str += f"The adjustment shows an <u>acceptable consistency</u> among the benchmark biases (Χ² a posteriori : {self.post_chi2:.2f} < 1.2).<br>"
+                if self.appl_case == None:
+                    validation_str += "No application case: GLLSM USL not calculated.<br>\n"
+                elif usl_gllsm_CM is not None and usl_gllsm_K is not None:
+                    resp_threshold_2 = (
+                        self.appl_case.resp_calc
+                        + (self.bias.value / 1e5)
+                        + (2 * self.bias_std)
+                    )
+                    validation_str += f"With a coverage parameter K<sub>{usl_gllsm_p*1E2:.0f}/{usl_gllsm_q*1E2:.0f}</sub> of {usl_gllsm_K:.2f} ({usl_gllsm_q*1E2:.0f}% quantile of noncentral t-distribution), there is <u>{usl_gllsm_q*1E2:.0f}% confidence that at least {usl_gllsm_p*1E2:.0f}% of the population of the application responses satisfy:</u><br>\n<b>RESPONSE < Resp<sup>calc</sup> + CM = {self.appl_case.resp_calc + usl_gllsm_CM:.5f} </b><br>\n\
                     For a conservative coverage parameter K of 2: RESPONSE < {resp_threshold_2:.5f}\n"
                 else:
                     validation_str += (
@@ -3290,7 +3298,17 @@ class Assimilation:
                 "\n"
                 + tabulate(
                     np.array(
-                        [["Casename", *headers], [self.appl_case.casename, *results]]
+                        [
+                            ["Casename", *headers],
+                            [
+                                (
+                                    self.appl_case.casename
+                                    if self.appl_case != None
+                                    else "No application case"
+                                ),
+                                *results,
+                            ],
+                        ]
                     ).T
                 )
             )
@@ -3313,6 +3331,9 @@ class Assimilation:
             npr = self.USL_nonparametric
             wr = self.USL_whisper
             tr = self.USL_trending
+            # Whisper and trending need the application/benchmarks Ck
+            has_ck = self.appl_case != None
+            no_appl_str = "<span style='color:red'>N/A (no application case)</span>"
 
 
             summary_labels = []
@@ -3322,7 +3343,7 @@ class Assimilation:
                 p_pct = f"{usl_gllsm_p*1E2:.0f}"
                 q_pct = f"{usl_gllsm_q*1E2:.0f}"
                 summary_labels.append(
-                    f"{tip('Bias and uncertainty from the GLLS adjustment. The coverage factor K<sub>' + p_pct + '/' + q_pct + '</sub> ensures with ' + q_pct + '%% confidence that ' + p_pct + '%% of the population is bounded.')}GLLSM (K<sub>{usl_gllsm_p*1E2:.0f}/{usl_gllsm_q*1E2:.0f}</sub>)"
+                    f"{tip('Bias and uncertainty from the GLLS adjustment. The coverage factor K<sub>' + p_pct + '/' + q_pct + '</sub> ensures with ' + q_pct + '% confidence that ' + p_pct + '% of the population is bounded.')}GLLSM (K<sub>{usl_gllsm_p*1E2:.0f}/{usl_gllsm_q*1E2:.0f}</sub>)"
                 )
                 summary_values.append(
                     f"{gllsm['calculational_margin']*1E5:.0f} pcm"
@@ -3356,9 +3377,16 @@ class Assimilation:
             summary_labels.append(
                 f"{tip('Extreme-value method. Uses Ck-weighted benchmark contributions and the product of individual CDFs to bound the worst-case bias.')}Whisper"
             )
-            summary_values.append(f"{wr['calculational_margin']*1E5:.0f} pcm")
+            summary_values.append(
+                f"{wr['calculational_margin']*1E5:.0f} pcm" if has_ck else no_appl_str
+            )
 
-            if tr["USL"] is not None:
+            if not has_ck:
+                summary_labels.append(
+                    f"{tip('Linear regression of C/E vs Ck. Cannot compute without an application case.')}Trending"
+                )
+                summary_values.append(no_appl_str)
+            elif tr["USL"] is not None:
                 summary_labels.append(
                     f"{tip('Linear regression of C/E vs Ck. Tests for a statistically significant trend and applies a single-sided lower tolerance band at the evaluation point.')}Trending"
                 )
@@ -3502,75 +3530,80 @@ class Assimilation:
             )
 
             # --- Figure 3: Whisper (Ck vs bias, 2D) ---
-            fig_whisper = go.Figure()
-            ck_plot = []
-            bias_plot = []
-            for b in range(len(self.bench_list)):
-                if not self.bench_list["REMOVED"][b]:
-                    ck_plot.append(self.bench_list["Ck"][b])
-                    bias_plot.append(k_tilde_fig[len(ck_plot) - 1] - 1.0)
-            ck_plot = np.array(ck_plot)
-            bias_plot = np.array(bias_plot)
-            fig_whisper.add_trace(
-                go.Scatter(
-                    x=ck_plot,
-                    y=bias_plot,
-                    mode="markers",
-                    marker=dict(size=6, color="#4C78A8", opacity=0.7),
-                    name="Benchmarks",
+            html_fig_whisper = ""
+            if has_ck:
+                fig_whisper = go.Figure()
+                ck_plot = []
+                bias_plot = []
+                for b in range(len(self.bench_list)):
+                    if not self.bench_list["REMOVED"][b]:
+                        ck_plot.append(self.bench_list["Ck"][b])
+                        bias_plot.append(k_tilde_fig[len(ck_plot) - 1] - 1.0)
+                ck_plot = np.array(ck_plot)
+                bias_plot = np.array(bias_plot)
+                fig_whisper.add_trace(
+                    go.Scatter(
+                        x=ck_plot,
+                        y=bias_plot,
+                        mode="markers",
+                        marker=dict(size=6, color="#4C78A8", opacity=0.7),
+                        name="Benchmarks",
+                    )
                 )
-            )
-            fig_whisper.add_hline(
-                y=wr["beta_ev"],
-                line=dict(color="#E45756", width=2, dash="solid"),
-                annotation_text="β<sub>ev</sub>",
-                annotation_position="bottom right",
-                annotation=dict(font_size=9),
-            )
-            fig_whisper.add_hline(
-                y=-wr["calculational_margin"],
-                line=dict(color="#54A24B", width=2, dash="dash"),
-                annotation_text="−CM",
-                annotation_position="top right",
-                annotation=dict(font_size=9),
-            )
-            fig_whisper.add_hrect(
-                y0=wr["beta_ev"] - wr["sigma_beta"],
-                y1=wr["beta_ev"] + wr["sigma_beta"],
-                fillcolor="#E45756",
-                opacity=0.1,
-                line_width=0,
-                annotation_text="σ<sub>β</sub>",
-                annotation_position="top left",
-                annotation=dict(font_size=9),
-            )
-            fig_whisper.add_vline(
-                x=wr["ck_acc"],
-                line=dict(color="#F58518", width=1.5, dash="dot"),
-                annotation_text="c<sub>k,acc</sub>",
-                annotation_position="top left",
-                annotation=dict(font_size=9),
-            )
-            fig_whisper.add_hline(y=0, line=dict(color="grey", width=0.5, dash="solid"))
-            fig_whisper.update_layout(
-                width=300,
-                height=200,
-                margin=dict(l=40, r=5, t=20, b=30),
-                showlegend=False,
-                template="plotly_white",
-                xaxis=dict(
-                    title=dict(text="C<sub>k</sub>", font=dict(size=9)),
-                    tickfont=dict(size=8),
-                ),
-                yaxis=dict(
-                    title=dict(text="Bias (k̃-1)", font=dict(size=9)), tickfont=dict(size=8)
-                ),
-            )
-            html_fig_whisper = fig_whisper.to_html(
-                full_html=False,
-                include_plotlyjs=plotlyjs_fig_include,
-                config={"displayModeBar": False},
-            )
+                fig_whisper.add_hline(
+                    y=wr["beta_ev"],
+                    line=dict(color="#E45756", width=2, dash="solid"),
+                    annotation_text="β<sub>ev</sub>",
+                    annotation_position="bottom right",
+                    annotation=dict(font_size=9),
+                )
+                fig_whisper.add_hline(
+                    y=-wr["calculational_margin"],
+                    line=dict(color="#54A24B", width=2, dash="dash"),
+                    annotation_text="−CM",
+                    annotation_position="top right",
+                    annotation=dict(font_size=9),
+                )
+                fig_whisper.add_hrect(
+                    y0=wr["beta_ev"] - wr["sigma_beta"],
+                    y1=wr["beta_ev"] + wr["sigma_beta"],
+                    fillcolor="#E45756",
+                    opacity=0.1,
+                    line_width=0,
+                    annotation_text="σ<sub>β</sub>",
+                    annotation_position="top left",
+                    annotation=dict(font_size=9),
+                )
+                fig_whisper.add_vline(
+                    x=wr["ck_acc"],
+                    line=dict(color="#F58518", width=1.5, dash="dot"),
+                    annotation_text="c<sub>k,acc</sub>",
+                    annotation_position="top left",
+                    annotation=dict(font_size=9),
+                )
+                fig_whisper.add_hline(
+                    y=0, line=dict(color="grey", width=0.5, dash="solid")
+                )
+                fig_whisper.update_layout(
+                    width=300,
+                    height=200,
+                    margin=dict(l=40, r=5, t=20, b=30),
+                    showlegend=False,
+                    template="plotly_white",
+                    xaxis=dict(
+                        title=dict(text="C<sub>k</sub>", font=dict(size=9)),
+                        tickfont=dict(size=8),
+                    ),
+                    yaxis=dict(
+                        title=dict(text="Bias (k̃-1)", font=dict(size=9)),
+                        tickfont=dict(size=8),
+                    ),
+                )
+                html_fig_whisper = fig_whisper.to_html(
+                    full_html=False,
+                    include_plotlyjs=plotlyjs_fig_include,
+                    config={"displayModeBar": False},
+                )
 
             # ========== Build HTML: 3-column flex layout, each column = table then graph ==========
             vm_table_attrs = "border='1' cellpadding='3' cellspacing='0' style='border-collapse:collapse; font-size:11px; width:100%;'"
@@ -3625,7 +3658,7 @@ class Assimilation:
                 f"{tip('Bias from the worst-case benchmark: β = k̃_min − 1. Uses the most conservative single data point.')}Bias β = k̃<sub>min</sub> - 1",
                 f"{tip('Non-conservative bias adjustment: Δm = max(0, β). Adds a penalty when the worst-case bias is positive.')}Noncons. bias adj. Δ<sub>m</sub>",
                 f"{tip('Combined experimental + calculational uncertainty of the worst-case benchmark: σ = √(σ_exp² + σ_calc²).')}σ worst-case",
-                f"{tip('Bias uncertainty = n_σ × σ_worst. The multiplier n_σ (default 2.6 ≈ 99%% confidence) expands the worst-case uncertainty.')}Bias unc. = {npr['n_sigma']}×σ",
+                f"{tip('Bias uncertainty = n_σ × σ_worst. The multiplier n_σ (default 1.645 ≈ 95% one-sided confidence) expands the worst-case uncertainty.')}Bias unc. = {npr['n_sigma']}×σ",
                 f"{tip('Nonparametric confidence level: C_NP = 1 − coverage^N. Probability that the minimum of N samples bounds at least the coverage fraction of the population.')}Confidence level C<sub>NP</sub> (coverage={npr['coverage']})",
             ]
             nparam_values = [
@@ -3661,50 +3694,52 @@ class Assimilation:
                 )
 
             # --- Column 3: Whisper data ---
-            whisper_labels = [
-                f"{tip('Number of non-removed benchmark cases used in the analysis.')}N benchmarks",
-                f"{tip('Maximum Ck similarity coefficient between the application case and any benchmark. Higher values indicate better coverage.')}Max c<sub>k</sub>",
-                f"{tip('Acceptance Ck threshold: only benchmarks with Ck > c_k,acc receive nonzero weight. Determined so that the sum of weights equals w_req.')}c<sub>k,acc</sub>",
-                f"{tip('Required total sample weight: w_req = w_min + w_penalty × (1 − ck_max). Increases when the most similar benchmark is not perfectly similar.')}w<sub>req</sub>",
-                f"{tip('Actual sum of benchmark weights. If w_sum < w_req, a noncoverage penalty is applied because the benchmark suite does not provide sufficient coverage.')}w<sub>sum</sub>",
-                f"{tip('Bias from the extreme-value distribution mean. Computed as the expectation of the product-CDF, accounting for the Ck-weighted contribution of each benchmark.')}β<sub>ev</sub>",
-                f"{tip('Non-conservative bias adjustment: Δm = max(0, β_ev). Penalty when the extreme-value mean bias is positive.')}Noncons. bias adj. Δ<sub>m</sub>",
-                f"{tip('Unadjusted calculational margin: value m̃ such that the extreme-value CDF F(m̃) = q. This is the raw margin before noncoverage penalty.')}Unadj. Calc. Margin (m̃, q={wr['confidence']})",
-            ]
-            whisper_values = [
-                f"{wr['N']}",
-                f"{wr['ck_max']:.4f}",
-                f"{wr['ck_acc']:.4f}",
-                f"{wr['w_req']:.2f}",
-                f"{wr['w_sum']:.2f}",
-                f"{wr['beta_ev']:.6f}",
-                f"{wr['Delta_m']:.6f}",
-                f"{wr['m_tilde']:.5f}",
-            ]
-            if wr["noncoverage_penalty"] > 0:
+            whisper_labels, whisper_values = [], []
+            if has_ck:
+                whisper_labels = [
+                    f"{tip('Number of non-removed benchmark cases used in the analysis.')}N benchmarks",
+                    f"{tip('Maximum Ck similarity coefficient between the application case and any benchmark. Higher values indicate better coverage.')}Max c<sub>k</sub>",
+                    f"{tip('Acceptance Ck threshold: only benchmarks with Ck > c_k,acc receive nonzero weight. Determined so that the sum of weights equals w_req.')}c<sub>k,acc</sub>",
+                    f"{tip('Required total sample weight: w_req = w_min + w_penalty × (1 − ck_max). Increases when the most similar benchmark is not perfectly similar.')}w<sub>req</sub>",
+                    f"{tip('Actual sum of benchmark weights. If w_sum < w_req, a noncoverage penalty is applied because the benchmark suite does not provide sufficient coverage.')}w<sub>sum</sub>",
+                    f"{tip('Bias from the extreme-value distribution mean. Computed as the expectation of the product-CDF, accounting for the Ck-weighted contribution of each benchmark.')}β<sub>ev</sub>",
+                    f"{tip('Non-conservative bias adjustment: Δm = max(0, β_ev). Penalty when the extreme-value mean bias is positive.')}Noncons. bias adj. Δ<sub>m</sub>",
+                    f"{tip('Unadjusted calculational margin: value m̃ such that the extreme-value CDF F(m̃) = q. This is the raw margin before noncoverage penalty.')}Unadj. Calc. Margin (m̃, q={wr['confidence']})",
+                ]
+                whisper_values = [
+                    f"{wr['N']}",
+                    f"{wr['ck_max']:.4f}",
+                    f"{wr['ck_acc']:.4f}",
+                    f"{wr['w_req']:.2f}",
+                    f"{wr['w_sum']:.2f}",
+                    f"{wr['beta_ev']:.6f}",
+                    f"{wr['Delta_m']:.6f}",
+                    f"{wr['m_tilde']:.5f}",
+                ]
+                if wr["noncoverage_penalty"] > 0:
+                    whisper_labels.extend(
+                        [
+                            f"{tip('Noncoverage penalty applied when w_sum < w_req. The margin is interpolated between m̃ (partial-weight) and m₀ (unit-weight): m = m̃·(w_sum/w_req) + m₀·(1 − w_sum/w_req).')}Noncov. penalty",
+                            f"{tip('Bounding margin computed with all benchmarks at unit weight (worst-case assumption). Used in the noncoverage penalty interpolation.')}Bounding Calc. Margin m<sub>0</sub>",
+                        ]
+                    )
+                    whisper_values.extend(
+                        [f"{wr['noncoverage_penalty']:.5f}", f"{wr['m0']:.5f}"]
+                    )
                 whisper_labels.extend(
                     [
-                        f"{tip('Noncoverage penalty applied when w_sum < w_req. The margin is interpolated between m̃ (partial-weight) and m₀ (unit-weight): m = m̃·(w_sum/w_req) + m₀·(1 − w_sum/w_req).')}Noncov. penalty",
-                        f"{tip('Bounding margin computed with all benchmarks at unit weight (worst-case assumption). Used in the noncoverage penalty interpolation.')}Bounding Calc. Margin m<sub>0</sub>",
+                        f"{tip('Bias uncertainty for the extreme-value method: σ_β = m + β_ev. Measures the spread between the margin and the mean bias.')}σ<sub>β</sub>",
+                        f"{tip('Final calculational margin: CM = m + Δm, where m is the (possibly penalty-adjusted) extreme-value margin.')}<b>Calc. Margin = m + Δ<sub>m</sub></b>",
+                        f"{tip('Upper Subcritical Limit = 1 − MOS − CM.')}<b>USL = 1 - {self.MOS} - CM</b>",
                     ]
                 )
                 whisper_values.extend(
-                    [f"{wr['noncoverage_penalty']:.5f}", f"{wr['m0']:.5f}"]
+                    [
+                        f"{wr['sigma_beta']:.6f}",
+                        f"<b>{wr['calculational_margin']:.5f}</b>",
+                        f"<b>{wr['USL']:.5f}</b>",
+                    ]
                 )
-            whisper_labels.extend(
-                [
-                    f"{tip('Bias uncertainty for the extreme-value method: σ_β = m + β_ev. Measures the spread between the margin and the mean bias.')}σ<sub>β</sub>",
-                    f"{tip('Final calculational margin: CM = m + Δm, where m is the (possibly penalty-adjusted) extreme-value margin.')}<b>Calc. Margin = m + Δ<sub>m</sub></b>",
-                    f"{tip('Upper Subcritical Limit = 1 − MOS − CM.')}<b>USL = 1 - {self.MOS} - CM</b>",
-                ]
-            )
-            whisper_values.extend(
-                [
-                    f"{wr['sigma_beta']:.6f}",
-                    f"<b>{wr['calculational_margin']:.5f}</b>",
-                    f"<b>{wr['USL']:.5f}</b>",
-                ]
-            )
 
             # --- Column 4: Trending data ---
             trend_labels = [
@@ -3796,23 +3831,22 @@ class Assimilation:
                     )
                 )
 
-                # Position-dependent tolerance band: k(x) - w(x)
-                # w(x) = S_p * sqrt( 2*F * [1/N + (x-x_bar)²/S_xx] + z_p * sqrt((N-2)/chi²) )
-                F_val = f_dist.ppf(tr["confidence"], dfn=2, dfd=tr["N"] - 2)
-                z_p = norm.ppf(tr["coverage"])
-                chi2_val = chi2_dist.ppf(1.0 - tr["confidence"], df=tr["N"] - 2)
-                chi2_val = max(chi2_val, 1e-12)
-                population_term = z_p * sqrt((tr["N"] - 2) / chi2_val)
-
+                # Position-dependent tolerance band: k(x) - w(x), same formula as calcul_USL_trending
+                # w(x) = S_p * ( sqrt(2*F * [1/N + (x-x_bar_unw)²/S_xx]) + z_p * sqrt((N-2)/chi²) )
                 w_x = np.array(
                     [
                         (
                             tr["S_p"]
-                            * sqrt(
-                                2.0
-                                * F_val
-                                * (1.0 / tr["N"] + (xi - tr["x_bar"]) ** 2 / tr["S_xx"])
-                                + population_term
+                            * (
+                                sqrt(
+                                    2.0
+                                    * tr["F_val"]
+                                    * (
+                                        1.0 / tr["N"]
+                                        + (xi - tr["x_bar_unw"]) ** 2 / tr["S_xx"]
+                                    )
+                                )
+                                + tr["population_term"]
                             )
                             if tr["S_xx"] > 0
                             else tr["sigma_beta_x"]
@@ -3912,35 +3946,40 @@ class Assimilation:
             validation_str += "<div style='margin-top:6px;'>" + html_fig_nparam + "</div>"
             validation_str += "</div>"
 
-            validation_str += "<div style='flex:1; min-width:280px; display:flex; flex-direction:column; align-items:flex-start; padding:0 8px;'>"
-            validation_str += "<h4 style='font-size:13px;'>3. Whisper Extreme-Value</h4>"
-            validation_str += plots.create_html_table(
-                lines=[whisper_labels, whisper_values],
-                table_attrs=vm_table_attrs,
-                centered=False,
-            )
-            validation_str += "<div style='margin-top:6px;'>" + html_fig_whisper + "</div>"
-            validation_str += "</div>"
+            if has_ck:
+                validation_str += "<div style='flex:1; min-width:280px; display:flex; flex-direction:column; align-items:flex-start; padding:0 8px;'>"
+                validation_str += "<h4 style='font-size:13px;'>3. Whisper Extreme-Value</h4>"
+                validation_str += plots.create_html_table(
+                    lines=[whisper_labels, whisper_values],
+                    table_attrs=vm_table_attrs,
+                    centered=False,
+                )
+                validation_str += "<div style='margin-top:6px;'>" + html_fig_whisper + "</div>"
+                validation_str += "</div>"
 
             # Close outer flex row (parametric + nonparametric + Whisper)
             validation_str += "</div>"
 
-            # --- Trending section: full-width below, table + large figure side by side ---
-            validation_str += (
-                "<h4 style='font-size:13px; margin-top:18px;'>4. Linear Trending</h4>"
-            )
-            validation_str += "<div style='display:flex; flex-wrap:wrap; gap:16px; align-items:flex-start;'>"
-            validation_str += "<div style='min-width:240px; max-width:300px;'>"
-            validation_str += plots.create_html_table(
-                lines=[trend_labels, trend_values],
-                table_attrs=vm_table_attrs,
-                centered=False,
-            )
-            validation_str += "</div>"
-            validation_str += (
-                "<div style='flex:1; min-width:400px;'>" + html_fig_trend + "</div>"
-            )
-            validation_str += "</div>"
+            if has_ck:
+                # --- Trending section: full-width below, table + large figure side by side ---
+                validation_str += (
+                    "<h4 style='font-size:13px; margin-top:18px;'>4. Linear Trending</h4>"
+                )
+                validation_str += "<div style='display:flex; flex-wrap:wrap; gap:16px; align-items:flex-start;'>"
+                validation_str += "<div style='min-width:240px; max-width:300px;'>"
+                validation_str += plots.create_html_table(
+                    lines=[trend_labels, trend_values],
+                    table_attrs=vm_table_attrs,
+                    centered=False,
+                )
+                validation_str += "</div>"
+                validation_str += (
+                    "<div style='flex:1; min-width:400px;'>" + html_fig_trend + "</div>"
+                )
+                validation_str += "</div>"
+            else:
+                validation_str += "<p>No application case: the Whisper and trending methods (based on the application/benchmarks similarity C<sub>k</sub>) are not calculated.</p>"
+
 
         elif self.gllsm :
             gllsm = self.USL_gllsm
@@ -3952,10 +3991,12 @@ class Assimilation:
             p_pct = f"{usl_gllsm_p*1E2:.0f}"
             q_pct = f"{usl_gllsm_q*1E2:.0f}"
             summary_labels.append(
-                f"{tip('Bias and uncertainty from the GLLS adjustment. The coverage factor K<sub>' + p_pct + '/' + q_pct + '</sub> ensures with ' + q_pct + '%% confidence that ' + p_pct + '%% of the population is bounded.')}GLLSM (K<sub>{usl_gllsm_p*1E2:.0f}/{usl_gllsm_q*1E2:.0f}</sub>)"
+                f"{tip('Bias and uncertainty from the GLLS adjustment. The coverage factor K<sub>' + p_pct + '/' + q_pct + '</sub> ensures with ' + q_pct + '% confidence that ' + p_pct + '% of the population is bounded.')}GLLSM (K<sub>{usl_gllsm_p*1E2:.0f}/{usl_gllsm_q*1E2:.0f}</sub>)"
             )
             summary_values.append(
                 f"{gllsm['calculational_margin']*1E5:.0f} pcm"
+                if gllsm["calculational_margin"] is not None
+                else "<span style='color:red'>N/A</span>"
             )
             
 
@@ -4342,7 +4383,9 @@ class Assimilation:
             [
                 iso
                 for iso in self.iso_list
-                if iso in self.appl_case.iso_list and iso not in bench_iso_list
+                if self.appl_case != None
+                and iso in self.appl_case.iso_list
+                and iso not in bench_iso_list
             ]
         )
         if len(iso_validation_gap) > 0:
@@ -4771,7 +4814,7 @@ class Uncertainty:
             "CONTRIBUTION INTEGRAL TO RELATIVE UNC SQUARED (COVAR WITH OTHER ISO-REAC INCLUDED)": [],
             "CONTRIBUTION INTEGRAL TO RELATIVE UNC SQUARED (FROM AUTO-CORRELATION ONLY)": [],
         }
-        sum = 0
+        rel_variance = 0
         decomp_vec = []
 
         sensi_df = appl_case.sensitivities
@@ -4801,7 +4844,7 @@ class Uncertainty:
                 @ sub_sensi_vec
             )
 
-            sum += unc_partial_covar
+            rel_variance += unc_partial_covar
 
             integral = sensi_lookup.get((iso, reac), None)
 
@@ -4823,7 +4866,11 @@ class Uncertainty:
         self.decomp_vec = decomp_vec
         self.decomposition = pd.DataFrame(dikt)
 
-        self.value = sqrt(abs(sum)) * 1e5 * resp_calc
+        if rel_variance < 0:
+            warn(
+                f"Uncertainty - negative relative variance ({rel_variance:.3E}) for case {appl_case.casename}: the covariance matrix is not positive semi-definite. The reported uncertainty is sqrt(|variance|)."
+            )
+        self.value = sqrt(abs(rel_variance)) * 1e5 * resp_calc
 
         self.__sensi_vec = sensi_vec
         self.__cov_mat = cov_mat

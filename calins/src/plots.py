@@ -8,9 +8,19 @@ import matplotlib.pyplot as plt
 
 from . import errors, methods
 
-global HTML_intro
-global HTML_tab
-global HTML_end
+__all__ = [
+    "color_map_reac",
+    "plot_integrals_per_iso_reac",
+    "plot_profiles_per_iso_reac",
+    "plot_matrix_integrals_per_iso_reac",
+    "plot_submatrix",
+    "plot_specific_covariance_matrix",
+    "html_setup",
+    "create_html_tabs",
+    "create_html_tip",
+    "apply_interactive_report_layout",
+    "create_html_table",
+]
 
 color_map_reac = {
     "ELASTIC": "darkcyan",
@@ -45,7 +55,7 @@ def plot_integrals_per_iso_reac(
     for i, (iso, reac) in enumerate(iso_reac_list):
 
         current_iso = methods.convert_iso_id_to_string(iso)
-        current_reac = methods.reac_trad[str(reac)]
+        current_reac = methods.reac_trad.get(str(reac), f"REAC_{reac}")
         sensi = sum(vector[i * group_nb : (i + 1) * group_nb]) * factor
 
         dikt["isotope"].append(current_iso)
@@ -291,15 +301,17 @@ def plot_submatrix(
     ]
     sub_mat = sub_mat.toarray()
 
+    reac_h = iso_reac_list[iso_reac_idx_h][1]
+    reac_v = iso_reac_list[iso_reac_idx_v][1]
     iso_reac_str_H = (
         methods.convert_iso_id_to_string(iso_reac_list[iso_reac_idx_h][0])
         + " "
-        + methods.reac_trad[str(iso_reac_list[iso_reac_idx_h][1])]
+        + methods.reac_trad.get(str(reac_h), f"REAC_{reac_h}")
     )
     iso_reac_str_V = (
         methods.convert_iso_id_to_string(iso_reac_list[iso_reac_idx_v][0])
         + " "
-        + methods.reac_trad[str(iso_reac_list[iso_reac_idx_v][1])]
+        + methods.reac_trad.get(str(reac_v), f"REAC_{reac_v}")
     )
 
     if color_scale != None:
@@ -389,6 +401,7 @@ def plot_specific_covariance_matrix(
                     row_idx, col_idx
                 ] / (std_vertical[row_idx] / 100 * std_horizontal[col_idx] / 100)
 
+    e_bins = list(e_bins)  # do not modify the caller's list
     if len(e_bins) == group_nb:
         e_bins.append(1e-6)
     if len(e_bins) != group_nb + 1:
