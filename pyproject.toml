@@ -43,7 +43,10 @@ dev = [
 ]
 
 [project.urls]
-github = "https://github.com/ASNR-fr/CALINS"
+Repository = "https://github.com/ASNR-fr/CALINS"
+Documentation = "https://asnr-fr.github.io/CALINS"
+Issues = "https://github.com/ASNR-fr/CALINS/issues"
+Changelog = "https://github.com/ASNR-fr/CALINS/releases"
 
 [tool.setuptools.packages.find]
 where = ["src"]
