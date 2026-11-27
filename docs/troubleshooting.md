@@ -7,10 +7,13 @@
 **Problem**: `ModuleNotFoundError: No module named 'calins'`
 
 **Solution**: Ensure CALINS is properly installed:
+
 ```bash
+pip install calins
+# From a local clone:
 pip install .
-# Or for development:
-pip install -e .
+# For development:
+pip install -e .[dev]
 ```
 
 ### Missing Dependencies

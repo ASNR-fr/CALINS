@@ -86,7 +86,15 @@ The package is particularly useful for criticality safety analyses where underst
 
 ## Installing CALINS
 
-### Method 1: From GitHub (Latest Version)
+### Method 1: From PyPI (Recommended)
+
+CALINS is available on the Python Package Index:
+
+```bash
+pip install calins
+```
+
+### Method 2: From GitHub (Development Version)
 
 1. **Clone or download the repository**:
    ```bash
@@ -99,7 +107,7 @@ The package is particularly useful for criticality safety analyses where underst
    pip install .
    ```
 
-### Method 2: From ZIP Archive
+### Method 3: From ZIP Archive
 
 If you have downloaded a compressed archive:
 
@@ -107,7 +115,7 @@ If you have downloaded a compressed archive:
 pip install calins-archive.zip
 ```
 
-### Method 3: Development Installation
+### Method 4: Development Installation
 
 For development or contributing, install in editable mode with the development tools (pytest, ruff, black, pre-commit):
 

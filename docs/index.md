@@ -31,6 +31,8 @@ The package is particularly useful for criticality safety analyses where underst
 - ✅ **Interactive Visualizations**: Generate HTML reports with Plotly graphs
 - ✅ **Chi-squared Filtering**: Automatic filtering of inconsistent benchmark cases
 
+> **Installation:** CALINS is available from PyPI. Run `pip install calins` to install the latest release. Optional features are available through extras, for example `pip install calins[xlsx]` or `pip install calins[export]`.
+
 <div align="center"><img src="./images/Assim.PNG" alt="Assim" style="width:70%;border:1px solid #1d1d53ff"></div>
 <div align="left"><img src="./images/Bench_list.PNG" alt="Benchmark List" style="width:70%;border:1px solid #1d1d53ff;"></div>
 <div align="right"><img src="./images/Case_sensi.PNG" alt="Case Sensi" style="width:70%;border:1px solid #1d1d53ff;"></div>
