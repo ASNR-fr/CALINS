@@ -1,10 +1,12 @@
-import unittest, os, time
+import os
+import time
+import unittest
+
 import pandas as pd
 
 # sys.path and LOG_DIR are configured in conftest.py
 import calins as cl
 from tests.conftest import make_bench_variants
-
 
 TEST_INPUTS_ROOT = os.path.join(os.path.dirname(__file__), "test_inputs")
 
@@ -43,10 +45,12 @@ class TestFunctions(unittest.TestCase):
 
         # --- Test format_scale_txt_to_dataframe with empty file
         with self.assertRaises(IndexError):
-            cl.format_scale_txt_to_dataframe(os.path.join(TEST_INPUTS_ROOT, "empty_file.txt"))
+            cl.format_scale_txt_to_dataframe(
+                os.path.join(TEST_INPUTS_ROOT, "empty_file.txt")
+            )
 
         # --- Test formatting cov data - SCALE
-        self.assertGreater(len(cov_dataf_1_scale_tuple[0]["STD"]), 0)
+        self.assertGreater(len(cov_dataf_1_scale_tuple[0]["COV"]), 0)
 
         # --- Test formatting cov data - COMAC
         cov_comac_proper_path_2 = os.path.join(TEST_INPUTS_ROOT, "cov_proper_2_comac")
@@ -54,31 +58,39 @@ class TestFunctions(unittest.TestCase):
         self.assertFalse(cov_dataf_2_comac[0].empty)
 
         # --- Test NDCovariances object creation
-        cov_obj_scale = cl.NDCovariances(input_path=cov_scale_proper_path_1, format="coverx_text")
+        cov_obj_scale = cl.NDCovariances(
+            input_path=cov_scale_proper_path_1, format="coverx_text"
+        )
         self.assertIsNotNone(cov_obj_scale.cov_dataf)
         self.assertEqual(cov_obj_scale.format, "coverx_text")
         self.assertIsNotNone(cov_obj_scale.iso_reac_list)
         self.assertIsInstance(cov_obj_scale.iso_reac_list, list)
         # --- Test for setter and getter on cl.NDCovariances.cov_dataf and cl.NDCovariances.iso_reac_list
         cov_obj_scale.cov_dataf.at[1, "ISO_H"] = 30000
-        cov_obj_scale.cov_dataf.at[1, 'ISO_V'] = 30000
+        cov_obj_scale.cov_dataf.at[1, "ISO_V"] = 30000
         cov_obj_scale.cov_dataf = cov_obj_scale.cov_dataf.copy()
         self.assertIn(30000, cov_obj_scale.iso_list)
         print("Test successfull for creating NDCovariances object (SCALE text)")
 
-        cov_obj_comac = cl.NDCovariances(input_path=cov_comac_proper_path_2, format="comac")
+        cov_obj_comac = cl.NDCovariances(
+            input_path=cov_comac_proper_path_2, format="comac"
+        )
         self.assertIsNotNone(cov_obj_comac.cov_dataf)
         self.assertEqual(cov_obj_comac.format, "comac")
         self.assertIsNotNone(cov_obj_comac.iso_reac_list)
         self.assertIsInstance(cov_obj_comac.iso_reac_list, list)
         print("Test successfull for creating NDCovariances object (COMAC)")
 
-        cov_comac_corrupted_path_1 = os.path.join(TEST_INPUTS_ROOT, "cov_corrupted_2_comac")
+        cov_comac_corrupted_path_1 = os.path.join(
+            TEST_INPUTS_ROOT, "cov_corrupted_2_comac"
+        )
         with self.assertRaises(cl.EmptyParsingError):
             cl.format_comac_to_dataframe(cov_comac_corrupted_path_1)
 
         # --- Test SDF formatting with addition of sensitivities for equal isotope and reaction numbers (typically H1 and H1-H2O)
-        sensi_df = cl.format_sensi_to_dataframe(input_sdf_path=sensi_proper_path_3, std=True)
+        sensi_df = cl.format_sensi_to_dataframe(
+            input_sdf_path=sensi_proper_path_3, std=True
+        )
 
         self.assertAlmostEqual(sensi_df["SENSI"][3][0], 6.000000e-04, places=4)
         self.assertAlmostEqual(sensi_df["SENSI"][3][1], 6.000000e-04, places=4)
@@ -86,7 +98,9 @@ class TestFunctions(unittest.TestCase):
         self.assertAlmostEqual(sensi_df["SENSI_STD"][3][0], 7.071070e-06, places=8)
         self.assertAlmostEqual(sensi_df["SENSI_STD"][3][1], 7.071070e-06, places=8)
         self.assertAlmostEqual(sensi_df["STD_INTEGRAL"][3], 1.0e-05, places=5)
-        self.assertAlmostEqual(sensi_df["SENSI_INTEGRAL_ABS"][3], 1.200000e-03, places=4)
+        self.assertAlmostEqual(
+            sensi_df["SENSI_INTEGRAL_ABS"][3], 1.200000e-03, places=4
+        )
 
         # --- export sensi
         sensi_case_1.export_to_html(output_html_path="./sensi_test.html")
@@ -95,8 +109,14 @@ class TestFunctions(unittest.TestCase):
         input_path = os.path.join(TEST_INPUTS_ROOT, "sensi_proper_1.sdf")
         output_path = os.path.join(os.getcwd(), "sensi_proper_1_condensed.sdf")
 
-        cl.condense_sdf(input_sdf_path=input_path, output_ebins=[2.000000e07, 1.000000e-05], output_sdf_path=output_path)
-        sensi_case_1_condensed = cl.format_sensi_to_dataframe(input_sdf_path=output_path)
+        cl.condense_sdf(
+            input_sdf_path=input_path,
+            output_ebins=[2.000000e07, 1.000000e-05],
+            output_sdf_path=output_path,
+        )
+        sensi_case_1_condensed = cl.format_sensi_to_dataframe(
+            input_sdf_path=output_path
+        )
         wanted_df = pd.DataFrame(
             {
                 "ISO": [10000, 10000, 20000],
@@ -112,12 +132,14 @@ class TestFunctions(unittest.TestCase):
 
         # --- Test for setter and getter on cl.Case.sensitivities
         appl_case = cl.Case(sdf_path=sensi_proper_path_1)
-        appl_case.sensitivities.at[0, 'ISO'] = 40000
-        appl_case.sensitivities.at[1, 'ISO'] = 40000
+        appl_case.sensitivities.at[0, "ISO"] = 40000
+        appl_case.sensitivities.at[1, "ISO"] = 40000
         appl_case.sensitivities = appl_case.sensitivities.copy()
         self.assertIn(40000, appl_case.iso_list)
 
-        print("Test successfull for setter and getter on cl.Case.sensitivities and cl.Case.iso_reac_list")
+        print(
+            "Test successfull for setter and getter on cl.Case.sensitivities and cl.Case.iso_reac_list"
+        )
 
     def test_E(self):
 
@@ -134,7 +156,9 @@ class TestFunctions(unittest.TestCase):
 
     def test_SSR(self):
 
-        SSR = cl.calcul_SSR(appl_case=sensi_proper_path_1, bench_case=sensi_proper_path_2)
+        SSR = cl.calcul_SSR(
+            appl_case=sensi_proper_path_1, bench_case=sensi_proper_path_2
+        )
         self.assertAlmostEqual(SSR, 0.5714, places=4)
 
         SSR = cl.calcul_SSR(appl_case=sensi_case_1, bench_case=sensi_case_2)
@@ -146,7 +170,9 @@ class TestFunctions(unittest.TestCase):
 
     def test_G_CEA(self):
 
-        G = cl.calcul_G_CEA(appl_case=sensi_proper_path_1, bench_case=sensi_proper_path_2)
+        G = cl.calcul_G_CEA(
+            appl_case=sensi_proper_path_1, bench_case=sensi_proper_path_2
+        )
         self.assertAlmostEqual(G, 0.5714, places=4)
 
         G = cl.calcul_G_CEA(appl_case=sensi_case_1, bench_case=sensi_case_2)
@@ -172,17 +198,23 @@ class TestFunctions(unittest.TestCase):
 
     def test_Ck(self):
 
-        Ck = cl.calcul_Ck(case_1=sensi_proper_path_1, case_2=sensi_proper_path_2, cov_data=cov_1_nd)
+        Ck = cl.calcul_Ck(
+            case_1=sensi_proper_path_1, case_2=sensi_proper_path_2, cov_data=cov_1_nd
+        )
         self.assertAlmostEqual(Ck, 0.7807, places=4)
 
         Ck = cl.calcul_Ck(case_1=sensi_case_1, case_2=sensi_case_2, cov_data=cov_1_nd)
         self.assertAlmostEqual(Ck, 0.7807, places=4)
 
-        Ck = cl.calcul_Ck(case_1=sensi_case_1, case_2=sensi_proper_path_2, cov_data=cov_1_nd)
+        Ck = cl.calcul_Ck(
+            case_1=sensi_case_1, case_2=sensi_proper_path_2, cov_data=cov_1_nd
+        )
         self.assertAlmostEqual(Ck, 0.7807, places=4)
 
         # Test with NDCovariances object
-        cov_obj = cl.NDCovariances(input_path=cov_scale_proper_path_1, format="coverx_text")
+        cov_obj = cl.NDCovariances(
+            input_path=cov_scale_proper_path_1, format="coverx_text"
+        )
         Ck = cl.calcul_Ck(case_1=sensi_case_1, case_2=sensi_case_2, cov_data=cov_obj)
         self.assertAlmostEqual(Ck, 0.7807, places=4)
 
@@ -193,25 +225,38 @@ class TestFunctions(unittest.TestCase):
         prior_unc = cl.calcul_uncertainty(appl_case=sensi_case_1, cov_data=cov_1_nd)
         self.assertAlmostEqual(prior_unc.value, 1.12811, places=4)
 
-        prior_unc = cl.calcul_uncertainty(appl_case=sensi_case_1, cov_data=cov_1_nd, exclude_iso=[20000], reac_list=[2, 4])
+        prior_unc = cl.calcul_uncertainty(
+            appl_case=sensi_case_1,
+            cov_data=cov_1_nd,
+            exclude_iso=[20000],
+            reac_list=[2, 4],
+        )
         self.assertAlmostEqual(prior_unc.value, 8.5277e-1, places=4)
 
-        prior_unc = cl.calcul_uncertainty(appl_case=sensi_proper_path_1, cov_data=cov_1_nd)
+        prior_unc = cl.calcul_uncertainty(
+            appl_case=sensi_proper_path_1, cov_data=cov_1_nd
+        )
         self.assertAlmostEqual(prior_unc.value, 1.12811, places=4)
 
         # Test with NDCovariances object
-        cov_obj = cl.NDCovariances(input_path=cov_scale_proper_path_1, format="coverx_text")
+        cov_obj = cl.NDCovariances(
+            input_path=cov_scale_proper_path_1, format="coverx_text"
+        )
         prior_unc = cl.calcul_uncertainty(appl_case=sensi_case_1, cov_data=cov_obj)
         self.assertAlmostEqual(prior_unc.value, 1.12811, places=4)
 
-        prior_unc = cl.calcul_uncertainty(appl_case=sensi_proper_path_3, cov_data=cov_1_nd)
+        prior_unc = cl.calcul_uncertainty(
+            appl_case=sensi_proper_path_3, cov_data=cov_1_nd
+        )
         self.assertAlmostEqual(prior_unc.value, 1.12811, places=4)
 
-        log_path = os.path.join(cl.logs.LOG_DIR, f'CALINS_{time.strftime("%Y-%m-%d")}.log')
-        with open(log_path, "r") as f:
+        log_path = os.path.join(
+            cl.logs.LOG_DIR, f'CALINS_{time.strftime("%Y-%m-%d")}.log'
+        )
+        with open(log_path) as f:
             nb_lines_before = len(f.readlines())
         cl.calcul_uncertainty(appl_case=sensi_proper_path_3, cov_data=cov_1_nd)
-        with open(log_path, "r") as f:
+        with open(log_path) as f:
             new_lines = f.readlines()[nb_lines_before:]
 
         self.assertTrue(any("WARNING" in line for line in new_lines))
@@ -231,7 +276,11 @@ class TestFunctions(unittest.TestCase):
             )
 
         # --- Test calculation
-        assim = cl.Assimilation(benchmarks_list=[sensi_proper_path_2], appl_case=sensi_proper_path_1, cov_data=cov_1_nd)
+        assim = cl.Assimilation(
+            benchmarks_list=[sensi_proper_path_2],
+            appl_case=sensi_proper_path_1,
+            cov_data=cov_1_nd,
+        )
 
         self.assertAlmostEqual(assim.prior_uncertainty.value, 1.12811, places=4)
         self.assertAlmostEqual(assim.bias.value, 2.423986551e-2, places=4)
@@ -252,23 +301,42 @@ class TestFunctions(unittest.TestCase):
         assim.export_to_html(output_html_path="./assim_test.html")
 
         # --- Test calculation with NDCovariances object (recommended default option)
-        assim_nd = cl.Assimilation(benchmarks_list=[sensi_proper_path_2], appl_case=sensi_proper_path_1, cov_data=cov_1_nd)
+        assim_nd = cl.Assimilation(
+            benchmarks_list=[sensi_proper_path_2],
+            appl_case=sensi_proper_path_1,
+            cov_data=cov_1_nd,
+        )
 
         self.assertAlmostEqual(assim_nd.prior_uncertainty.value, 1.12811, places=4)
         self.assertAlmostEqual(assim_nd.bias.value, 2.423986551e-2, places=4)
         self.assertAlmostEqual(assim_nd.post_uncertainty.value, 1.1281, places=4)
 
-        assim_nd.export_appl_case_sensi_to_html(output_html_path="./assim_application_case_sensitivities_test.html")
+        assim_nd.export_appl_case_sensi_to_html(
+            output_html_path="./assim_application_case_sensitivities_test.html"
+        )
 
         print("Test successfull for calculation type GLLSM")
 
     def test_USL_gllsm(self):
         """Test GLLSM-based USL calculation."""
         # --- With 1 benchmark: N < 2 -> USL not calculable
-        assim = cl.Assimilation(benchmarks_list=[sensi_proper_path_2], appl_case=sensi_proper_path_1, cov_data=cov_1_nd)
+        assim = cl.Assimilation(
+            benchmarks_list=[sensi_proper_path_2],
+            appl_case=sensi_proper_path_1,
+            cov_data=cov_1_nd,
+        )
 
         self.assertIsInstance(assim.USL_gllsm, dict)
-        expected_keys = {"USL", "calculational_margin", "bias", "std", "K", "N", "coverage", "confidence"}
+        expected_keys = {
+            "USL",
+            "calculational_margin",
+            "bias",
+            "std",
+            "K",
+            "N",
+            "coverage",
+            "confidence",
+        }
         self.assertEqual(set(assim.USL_gllsm.keys()), expected_keys)
         self.assertEqual(assim.USL_gllsm["N"], 1)
         self.assertIsNone(assim.USL_gllsm["USL"])
@@ -277,7 +345,11 @@ class TestFunctions(unittest.TestCase):
 
         # --- With multiple benchmarks: N >= 2 -> USL calculable
         assim2 = cl.Assimilation(
-            benchmarks_list=[sensi_proper_path_2, sensi_proper_path_3, sensi_proper_path_4],
+            benchmarks_list=[
+                sensi_proper_path_2,
+                sensi_proper_path_3,
+                sensi_proper_path_4,
+            ],
             appl_case=sensi_proper_path_1,
             cov_data=cov_1_nd,
         )
@@ -303,13 +375,29 @@ class TestFunctions(unittest.TestCase):
     def test_USL_parametric(self):
         """Test parametric USL calculation."""
         # --- With 1 benchmark: N < 2 -> USL not calculable
-        assim = cl.Assimilation(benchmarks_list=[sensi_proper_path_2], appl_case=sensi_proper_path_1, cov_data=cov_1_nd)
+        assim = cl.Assimilation(
+            benchmarks_list=[sensi_proper_path_2],
+            appl_case=sensi_proper_path_1,
+            cov_data=cov_1_nd,
+        )
 
         self.assertIsInstance(assim.USL_parametric, dict)
         expected_keys = {
-            "USL", "calculational_margin", "beta", "sigma_beta", "kappa",
-            "k_bar", "Delta_m", "s_k", "sigma_bar_k", "N", "coverage", "confidence",
-            "shapiro_stat", "shapiro_pvalue", "normality_passed",
+            "USL",
+            "calculational_margin",
+            "beta",
+            "sigma_beta",
+            "kappa",
+            "k_bar",
+            "Delta_m",
+            "s_k",
+            "sigma_bar_k",
+            "N",
+            "coverage",
+            "confidence",
+            "shapiro_stat",
+            "shapiro_pvalue",
+            "normality_passed",
         }
         self.assertEqual(set(assim.USL_parametric.keys()), expected_keys)
         self.assertEqual(assim.USL_parametric["N"], 1)
@@ -318,11 +406,17 @@ class TestFunctions(unittest.TestCase):
         self.assertIsNone(assim.USL_parametric["kappa"])
         self.assertIsNone(assim.USL_parametric["sigma_beta"])
         self.assertIsNotNone(assim.USL_parametric["beta"])  # beta is still defined
-        self.assertEqual(assim.USL_parametric["Delta_m"], max(0.0, assim.USL_parametric["beta"]))
+        self.assertEqual(
+            assim.USL_parametric["Delta_m"], max(0.0, assim.USL_parametric["beta"])
+        )
 
         # --- With multiple benchmarks: N >= 2 -> USL calculable
         assim2 = cl.Assimilation(
-            benchmarks_list=[sensi_proper_path_2, sensi_proper_path_3, sensi_proper_path_4],
+            benchmarks_list=[
+                sensi_proper_path_2,
+                sensi_proper_path_3,
+                sensi_proper_path_4,
+            ],
             appl_case=sensi_proper_path_1,
             cov_data=cov_1_nd,
         )
@@ -342,12 +436,16 @@ class TestFunctions(unittest.TestCase):
         # Check CM formula: CM = -beta + kappa * sigma_beta + Delta_m
         self.assertAlmostEqual(
             assim2.USL_parametric["calculational_margin"],
-            -assim2.USL_parametric["beta"] + assim2.USL_parametric["kappa"] * assim2.USL_parametric["sigma_beta"] + assim2.USL_parametric["Delta_m"],
+            -assim2.USL_parametric["beta"]
+            + assim2.USL_parametric["kappa"] * assim2.USL_parametric["sigma_beta"]
+            + assim2.USL_parametric["Delta_m"],
             places=10,
         )
 
         # Check Delta_m = max(0, beta)
-        self.assertEqual(assim2.USL_parametric["Delta_m"], max(0.0, assim2.USL_parametric["beta"]))
+        self.assertEqual(
+            assim2.USL_parametric["Delta_m"], max(0.0, assim2.USL_parametric["beta"])
+        )
 
         # Check USL values with default p=0.95, q=0.95
         self.assertAlmostEqual(assim2.USL_parametric["USL"], 0.93452, places=4)
@@ -383,14 +481,27 @@ class TestFunctions(unittest.TestCase):
 
     def test_USL_nonparametric(self):
         """Test nonparametric rank-order USL calculation."""
-        assim = cl.Assimilation(benchmarks_list=[sensi_proper_path_2], appl_case=sensi_proper_path_1, cov_data=cov_1_nd)
+        assim = cl.Assimilation(
+            benchmarks_list=[sensi_proper_path_2],
+            appl_case=sensi_proper_path_1,
+            cov_data=cov_1_nd,
+        )
 
         # Check that USL_nonparametric dict is populated with expected keys
         self.assertIsInstance(assim.USL_nonparametric, dict)
         expected_keys = {
-            "USL", "calculational_margin", "beta", "sigma_beta",
-            "min_k_tilde", "Delta_m", "sigma_worst", "CNP", "m_NP",
-            "N", "coverage", "n_sigma",
+            "USL",
+            "calculational_margin",
+            "beta",
+            "sigma_beta",
+            "min_k_tilde",
+            "Delta_m",
+            "sigma_worst",
+            "CNP",
+            "m_NP",
+            "N",
+            "coverage",
+            "n_sigma",
         }
         self.assertEqual(set(assim.USL_nonparametric.keys()), expected_keys)
 
@@ -424,7 +535,11 @@ class TestFunctions(unittest.TestCase):
     def test_USL_nonparametric_sufficient_benchmarks(self):
         """Test nonparametric USL when enough benchmarks are provided (CNP > 0.4)."""
         # Use multiple benchmarks to get CNP > 0.4
-        bench_list = [sensi_proper_path_2, sensi_proper_path_3, sensi_proper_path_4] * 5  # 15 benchmarks
+        bench_list = [
+            sensi_proper_path_2,
+            sensi_proper_path_3,
+            sensi_proper_path_4,
+        ] * 5  # 15 benchmarks
         assim = cl.Assimilation(
             benchmarks_list=bench_list,
             appl_case=sensi_proper_path_1,
@@ -452,7 +567,10 @@ class TestFunctions(unittest.TestCase):
             # Check CM = -beta + sigma_beta + Delta_m + m_NP
             self.assertAlmostEqual(
                 assim.USL_nonparametric["calculational_margin"],
-                -assim.USL_nonparametric["beta"] + assim.USL_nonparametric["sigma_beta"] + assim.USL_nonparametric["Delta_m"] + assim.USL_nonparametric["m_NP"],
+                -assim.USL_nonparametric["beta"]
+                + assim.USL_nonparametric["sigma_beta"]
+                + assim.USL_nonparametric["Delta_m"]
+                + assim.USL_nonparametric["m_NP"],
                 places=10,
             )
 
@@ -462,7 +580,11 @@ class TestFunctions(unittest.TestCase):
         """Test that custom MOS value is correctly applied to all USL methods."""
         custom_MOS = 0.02
         assim = cl.Assimilation(
-            benchmarks_list=[sensi_proper_path_2, sensi_proper_path_3, sensi_proper_path_4],
+            benchmarks_list=[
+                sensi_proper_path_2,
+                sensi_proper_path_3,
+                sensi_proper_path_4,
+            ],
             appl_case=sensi_proper_path_1,
             cov_data=cov_1_nd,
             MOS=custom_MOS,
@@ -491,7 +613,11 @@ class TestFunctions(unittest.TestCase):
     def test_USL_parametric_custom_params(self):
         """Test parametric USL with custom p and q values."""
         assim = cl.Assimilation(
-            benchmarks_list=[sensi_proper_path_2, sensi_proper_path_3, sensi_proper_path_4],
+            benchmarks_list=[
+                sensi_proper_path_2,
+                sensi_proper_path_3,
+                sensi_proper_path_4,
+            ],
             appl_case=sensi_proper_path_1,
             cov_data=cov_1_nd,
         )
@@ -513,15 +639,37 @@ class TestFunctions(unittest.TestCase):
     def test_USL_trending(self):
         """Test trending USL calculation (NUREG/CR-6698 single-sided lower tolerance band)."""
         # --- With 1 benchmark: N < 3 -> USL not calculable
-        assim = cl.Assimilation(benchmarks_list=[sensi_proper_path_2], appl_case=sensi_proper_path_1, cov_data=cov_1_nd)
+        assim = cl.Assimilation(
+            benchmarks_list=[sensi_proper_path_2],
+            appl_case=sensi_proper_path_1,
+            cov_data=cov_1_nd,
+        )
 
         self.assertIsInstance(assim.USL_trending, dict)
         expected_keys = {
-            "beta_0", "beta_1", "beta_x", "sigma_beta_x", "S_p",
-            "sigma_fit", "sigma_bar", "S_xx", "x_bar", "x_bar_unw", "F_val",
-            "population_term", "k_bar", "x_eval",
-            "Delta_m", "calculational_margin", "USL", "N", "confidence",
-            "coverage", "t_fit", "t_critical", "trend_significant",
+            "beta_0",
+            "beta_1",
+            "beta_x",
+            "sigma_beta_x",
+            "S_p",
+            "sigma_fit",
+            "sigma_bar",
+            "S_xx",
+            "x_bar",
+            "x_bar_unw",
+            "F_val",
+            "population_term",
+            "k_bar",
+            "x_eval",
+            "Delta_m",
+            "calculational_margin",
+            "USL",
+            "N",
+            "confidence",
+            "coverage",
+            "t_fit",
+            "t_critical",
+            "trend_significant",
         }
         self.assertEqual(set(assim.USL_trending.keys()), expected_keys)
         self.assertEqual(assim.USL_trending["N"], 1)
@@ -531,7 +679,11 @@ class TestFunctions(unittest.TestCase):
 
         # --- With multiple benchmarks: N >= 3 -> USL calculable
         assim2 = cl.Assimilation(
-            benchmarks_list=[sensi_proper_path_2, sensi_proper_path_3, sensi_proper_path_4],
+            benchmarks_list=[
+                sensi_proper_path_2,
+                sensi_proper_path_3,
+                sensi_proper_path_4,
+            ],
             appl_case=sensi_proper_path_1,
             cov_data=cov_1_nd,
         )
@@ -552,12 +704,16 @@ class TestFunctions(unittest.TestCase):
         # Check CM = -beta_x + sigma_beta_x + Delta_m
         self.assertAlmostEqual(
             assim2.USL_trending["calculational_margin"],
-            -assim2.USL_trending["beta_x"] + assim2.USL_trending["sigma_beta_x"] + assim2.USL_trending["Delta_m"],
+            -assim2.USL_trending["beta_x"]
+            + assim2.USL_trending["sigma_beta_x"]
+            + assim2.USL_trending["Delta_m"],
             places=10,
         )
 
         # Check Delta_m = max(0, beta_x)
-        self.assertEqual(assim2.USL_trending["Delta_m"], max(0.0, assim2.USL_trending["beta_x"]))
+        self.assertEqual(
+            assim2.USL_trending["Delta_m"], max(0.0, assim2.USL_trending["beta_x"])
+        )
 
         # Check that x_eval is the max Ck value
         self.assertGreater(assim2.USL_trending["x_eval"], 0.0)
@@ -565,9 +721,13 @@ class TestFunctions(unittest.TestCase):
 
         # Check S_p = sqrt(sigma_fit² + sigma_bar²)
         import math
+
         self.assertAlmostEqual(
             assim2.USL_trending["S_p"],
-            math.sqrt(assim2.USL_trending["sigma_fit"]**2 + assim2.USL_trending["sigma_bar"]**2),
+            math.sqrt(
+                assim2.USL_trending["sigma_fit"] ** 2
+                + assim2.USL_trending["sigma_bar"] ** 2
+            ),
             places=10,
         )
 
@@ -587,7 +747,11 @@ class TestFunctions(unittest.TestCase):
     def test_USL_trending_custom_params(self):
         """Test trending USL with custom confidence and proportion."""
         assim = cl.Assimilation(
-            benchmarks_list=[sensi_proper_path_2, sensi_proper_path_3, sensi_proper_path_4],
+            benchmarks_list=[
+                sensi_proper_path_2,
+                sensi_proper_path_3,
+                sensi_proper_path_4,
+            ],
             appl_case=sensi_proper_path_1,
             cov_data=cov_1_nd,
         )

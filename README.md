@@ -41,21 +41,7 @@
     - [Pre-sorting of Benchmark Cases to Assimilate](#pre-sorting-of-benchmark-cases-to-assimilate)
     - [Assimilation Formulas](#assimilation-formulas)
   - [Reflections on Experimental Correlations](#reflections-on-experimental-correlations)
-- [**Developer Manual**](#developer-manual)
-  - [methods.py](#methodspy)
-    - [Acquisition and Formatting of Useful Data (Pandas Dataframe)](#acquisition-and-formatting-of-useful-data-pandas-dataframe)
-    - [Construction of Matrices and Vectors (Numpy Arrays)](#construction-of-matrices-and-vectors-numpy-arrays)
-    - [Calculation Functions](#calculation-functions)
-    - [Utility Functions](#utility-functions)
-  - [classes.py](#classespy)
-    - [Case](#case)
-    - [Uncertainty](#uncertainty)
-    - [Bias](#bias)
-    - [Assimilation](#assimilation)
-  - [plots.py](#plotspy)
-  - [class_plot_helpers.py](#class_plot_helperspy)
-  - [errors.py](#errorspy)
-  - [logs.py](#logspy)
+- [**Theory & Developer Manual**](#theory--developer-manual)
 - [**Contributing**](#contributing)
 - [**Troubleshooting**](#troubleshooting)
 - [**Citation**](#citation)
@@ -123,11 +109,13 @@ pip install calins-archive.zip
 
 ### Method 3: Development Installation
 
-For development or contributing, install in editable mode:
+For development or contributing, install in editable mode with the development tools (pytest, ruff, black, pre-commit):
 
 ```bash
-pip install -e .
+pip install -e .[dev]
 ```
+
+Optional extras: `xlsx` (Excel import/export of covariances), `export` (static image export with kaleido), `docs` (MkDocs documentation).
 
 ## Verification
 
@@ -135,7 +123,7 @@ Verify that CALINS is installed correctly:
 
 ```python
 import calins as cl
-print(cl.__name__)  # Should print: calins
+print(cl.__version__)  # version derived from the git tags (e.g. 1.0.0b0)
 ```
 
 You can also check for auto-completion in your Python IDE/environment to confirm the installation.
@@ -279,7 +267,7 @@ assimilation = cl.Assimilation(
     appl_case=appl_case,
     benchmarks_list=benchmarks,
     cov_data=cov_data,
-    chi2_threshold=1.5,  # Optional: chi-squared filtering threshold
+    targetted_chi2=1.5,  # Optional: chi-squared filtering threshold
     Ck_threshold=0.7,    # Optional: C_k similarity threshold
     reac_list=[2, 4, 16, 18, 102, 103, 452, 1018],
     output_html_path='assimilation_results.html'
@@ -289,7 +277,7 @@ assimilation = cl.Assimilation(
 print(f"Prior uncertainty: {assimilation.prior_uncertainty.value} pcm")
 print(f"Posterior uncertainty: {assimilation.post_uncertainty.value} pcm")
 print(f"Bias: {assimilation.bias.value} pcm")
-print(f"Chi-squared: {assimilation.chi2_initial} → {assimilation.chi2_final}")
+print(f"Chi-squared: {assimilation.prior_chi2} → {assimilation.post_chi2}")
 
 # Export only the interactive sensitivity report of the application case
 assimilation.export_appl_case_sensi_to_html(
@@ -407,6 +395,14 @@ When an SDF file has multiple sensitivity profiles for the same isotope-reaction
 - `occurrences_rule='sum'` (default): Sum all occurrences for the profile
 - `occurrences_rule='last'`: Use the last occurrence
 
+### Migration from CALINS < 1.0
+
+- The package follows a `src/` layout and is split into sub-packages (`calins.io`, `calins.core`, `calins.analysis`, `calins.assimilation`, `calins.plotting`, `calins.reporting`). The public API is unchanged (`import calins as cl`); the former modules `calins.src.*` still work but emit a `DeprecationWarning`.
+- Options are set through `cl.config` (`verbose`, `offline_export`, `log_dir`, `max_log_files`).
+- The covariance DataFrame column `STD` is renamed `COV`, and the energy bins are no longer stored in a pseudo-row `(0, 0, 0, 0)` (use `NDCovariances.e_bins`). Excel files written by older versions are still readable.
+- The covariance matrix built by `make_cov_matrix` is a sparse `scipy.sparse.csr_matrix`.
+- The detailed results of the similarity indices (`return_iso_reac_list`, `return_partial`, `return_decomposition`) and the `USL_*` attributes are `dict` subclasses (`SimilarityResult`, `USLResult`) also readable by attribute.
+- `Assimilation(..., auto_run=False)` defers the computation to `Assimilation.run()`.
 
 # Theory & Developer Manual
 
@@ -423,7 +419,7 @@ Contributions to CALINS are welcome! If you would like to contribute:
 2. **Create a new branch** for your feature or bug fix
 3. **Make your changes** with clear, descriptive commit messages
 4. **Add tests** if applicable
-5. **Ensure all tests pass** by running `pytest ./tests/test_unit.py`
+5. **Ensure all tests pass** by running `pytest` (and `pre-commit run --all-files` for formatting/linting)
 6. **Submit a pull request** with a clear description of your changes
 
 For major changes, please open an issue first to discuss what you would like to change.
@@ -435,9 +431,11 @@ For development, install in editable mode:
 ```bash
 git clone https://github.com/ASNR-fr/CALINS.git
 cd CALINS
-pip install -e .
-pip install pytest  # For running tests
+pip install -e .[dev]
+pre-commit install  # ruff + black at each commit
 ```
+
+The package version is computed from the git tags by `setuptools-scm` (e.g. tag `v1.0.0b0`); there is no version file to update by hand.
 
 # Troubleshooting
 
@@ -495,13 +493,13 @@ pip install -r requirements.txt
 ## Getting Help
 
 If you encounter issues not covered here:
-- Check the logs in `~/.CALINS/` for detailed error messages
+- Check the logs in `~/.CALINS/` (or `cl.config.log_dir`) for detailed error messages
 - Review the `USER_EXAMPLES.ipynb` notebook for working examples
 - Open an issue on GitHub with:
   - Description of the problem
   - Minimal code to reproduce the issue
   - Error messages and logs
-  - CALINS version and Python version
+  - CALINS version (`cl.__version__`) and Python version
 
 # Citation
 
@@ -540,5 +538,3 @@ This project is licensed under the BSD-3-Clause License - see the LICENSE file f
 **Developed and maintained by**: French Authority for Nuclear Safety and Radiation Protection (ASNR)
 
 **Contact**: For questions and support, please use the GitHub issue tracker.
-
-**Version**: 1.0.0-beta

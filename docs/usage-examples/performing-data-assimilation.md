@@ -37,12 +37,12 @@ print(f"Posterior bias: {assimilation.bias.value} pcm")
 print(f"Chi-squared prior: {assimilation.prior_chi2}")
 print(f"Chi-squared post: {assimilation.post_chi2}")
 
-# Access validation methods results (each is a dictionary)
+# Access validation methods results (each is a USLResult: a dictionary whose keys are also attributes)
 # USL = 1 - CM - MOS, where MOS is the Margin of Subcriticality (default 0.05)
 print(f"MOS (Margin of Subcriticality): {assimilation.MOS}")
 
 # GLLSM USL
-print(f"GLLSM USL: {assimilation.USL_gllsm['USL']:.5f}")
+print(f"GLLSM USL: {assimilation.USL_gllsm.USL:.5f}")  # same as assimilation.USL_gllsm['USL']
 print(f"  Calculational Margin: {assimilation.USL_gllsm['calculational_margin']*1e5:.0f} pcm")
 print(f"  Coverage factor K: {assimilation.USL_gllsm['K']:.4f}")
 
@@ -71,6 +71,33 @@ print(f"  Pooled std S_p: {assimilation.USL_trending['S_p']:.6f}")
 assimilation.export_appl_case_sensi_to_html(
     output_html_path='application_case_sensitivities.html'
 )
+```
+
+## Deferred computation
+
+By default the whole computation is done by the constructor. With `auto_run=False`, the data are only loaded and checked, and the computation is started explicitly with `run()` (which returns the object):
+
+```python
+assimilation = cl.Assimilation(
+    appl_case=appl_case,
+    benchmarks_list=benchmarks,
+    cov_data=cov_data,
+    auto_run=False,
+)
+print(assimilation.has_run)  # False - results (bias, USL_*, ...) are None
+assimilation.run()
+print(assimilation.bias.value)
+```
+
+The USL computations are also available as pure functions in `calins.assimilation.usl` (`usl_gllsm`, `usl_parametric`, `usl_nonparametric`, `usl_whisper`, `usl_trending`), e.g. to apply a validation method to C/E values computed outside CALINS:
+
+```python
+from calins.assimilation.usl import usl_parametric
+
+k_tilde = [0.9985, 1.0012, 0.9971, 1.0003]  # C/E of the benchmarks
+sigma = [0.0012, 0.0010, 0.0015, 0.0011]    # combined uncertainties
+result = usl_parametric(k_tilde, sigma, MOS=0.05)
+print(result["USL"])
 ```
 
 ## Accounting for experimental correlations

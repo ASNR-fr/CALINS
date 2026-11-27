@@ -5,17 +5,20 @@ import tempfile
 import pytest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-if ROOT not in sys.path:
-    sys.path.insert(0, ROOT)
+SRC = os.path.join(ROOT, "src")
+if SRC not in sys.path:
+    sys.path.insert(0, SRC)
 
 import calins as cl  # noqa: E402
 
-TEST_INPUTS_ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "test_inputs")
+TEST_INPUTS_ROOT = os.path.join(
+    os.path.dirname(os.path.abspath(__file__)), "test_inputs"
+)
 
 # Keep the user's ~/.CALINS folder untouched during the tests. Must be set before
 # any CALINS function is called (test modules build objects at import time).
-cl.logs.LOG_DIR = tempfile.mkdtemp(prefix="calins_test_logs_")
-cl.logs.VERBOSE = False
+cl.config.log_dir = tempfile.mkdtemp(prefix="calins_test_logs_")
+cl.config.verbose = False
 
 
 def input_path(name):
@@ -28,7 +31,7 @@ def make_bench_variants(directory, keff_calc_values, template="sensi_proper_2.sd
     The test benchmarks all share the same keff, which makes some statistics
     (Shapiro-Wilk, trending) degenerate.
     """
-    with open(input_path(template), "r") as f:
+    with open(input_path(template)) as f:
         lines = f.readlines()
     paths = []
     for i, keff in enumerate(keff_calc_values):

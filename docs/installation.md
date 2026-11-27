@@ -37,11 +37,13 @@ pip install calins-archive.zip
 
 ### Method 3: Development Installation
 
-For development or contributing, install in editable mode:
+For development or contributing, install in editable mode with the development tools (pytest, ruff, black, pre-commit):
 
 ```bash
-pip install -e .
+pip install -e .[dev]
 ```
+
+Optional extras: `xlsx` (Excel import/export of covariances), `export` (static image export with kaleido), `docs` (MkDocs documentation), e.g. `pip install .[xlsx,export]`.
 
 ## Verification
 
@@ -49,7 +51,7 @@ Verify that CALINS is installed correctly:
 
 ```python
 import calins as cl
-print(cl.__name__)  # Should print: calins
+print(cl.__version__)  # version derived from the git tags (e.g. 1.0.0b0)
 ```
 
 You can also check for auto-completion in your Python IDE/environment to confirm the installation.

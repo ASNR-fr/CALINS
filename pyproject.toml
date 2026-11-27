@@ -1,15 +1,6 @@
 [build-system]
-requires = ["setuptools"]
+requires = ["setuptools>=64", "setuptools-scm>=8"]
 build-backend = "setuptools.build_meta"
-
-[tool.setuptools.packages.find]
-where = ["."]
-include = ["calins", "calins.src", "calins.src.html_outputfile", "calins.src.isotopes_reactions"]
-exclude = ["images", "tests"]
-
-[tool.setuptools.package-data]
-"calins.src.isotopes_reactions" = ["*.json"]
-"calins.src.html_outputfile" = ["*.model", "*.PNG"]
 
 [project]
 name = "calins"
@@ -19,20 +10,54 @@ authors = [
 description = "Package used to compute ND uncertainties propagation, sensitivities analyses and assimilation with GLLSM"
 readme = "README.md"
 requires-python = ">=3.9"
+license = "BSD-3-Clause"
 classifiers = [
+    "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.9",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
     "Intended Audience :: Science/Research",
+    "Topic :: Scientific/Engineering :: Physics",
     "Operating System :: OS Independent",
 ]
 dynamic = ["dependencies", "version"]
-license = "BSD-3-Clause"
+
+[project.optional-dependencies]
+xlsx = ["openpyxl>=3.1"]
+export = ["kaleido>=0.2.1"]
+docs = [
+    "mkdocs>=1.5",
+    "mkdocs-material>=9.0",
+    "mkdocstrings[python]>=0.24",
+]
+dev = [
+    "pytest>=7.0",
+    "pytest-cov>=4.0",
+    "ruff>=0.5",
+    "black>=24.0",
+    "mypy>=1.8",
+    "pre-commit>=3.0",
+    "openpyxl>=3.1",
+]
+
+[project.urls]
+github = "https://github.com/ASNR-fr/CALINS"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+include = ["calins*"]
+
+[tool.setuptools.package-data]
+calins = ["data/*.json", "data/*.model", "data/*.PNG", "data/energy_grids/*.json"]
 
 [tool.setuptools.dynamic]
 dependencies = {file = ["requirements.txt"]}
-version = {attr = "calins.src.version.__version__"}
 
-[project.urls]
-github="https://github.com/ASNR-fr/CALINS"
+[tool.setuptools_scm]
+version_file = "src/calins/_version.py"
+fallback_version = "0.0.0+unknown"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
@@ -40,3 +65,43 @@ testpaths = ["tests"]
 [tool.coverage.run]
 source = ["calins"]
 
+[tool.black]
+line-length = 88
+target-version = ["py39"]
+
+[tool.ruff]
+line-length = 88
+target-version = "py39"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B"]
+ignore = [
+    "E501",   # long lines are handled by black (docstrings/f-strings may stay longer)
+    "E731",   # lambda assignments are used in a few plotting helpers
+    "B006",   # mutable default arguments kept for API compatibility
+    "B008",
+    "UP006",  # keep typing.List & co. for Python 3.9
+    "UP007",
+    "UP035",
+    # Legacy patterns still present in the code base, to be cleaned progressively
+    # (``== None`` may be element-wise on numpy/pandas objects: not auto-fixable safely)
+    "E711",
+    "E712",
+    "E721",
+    "E722",
+    "B007",
+    "B904",
+    "F841",
+]
+
+[tool.ruff.lint.per-file-ignores]
+"src/calins/src/*.py" = ["E402", "F401", "F403"]
+"tests/*.py" = ["E402"]
+
+[tool.mypy]
+python_version = "3.9"
+files = ["src/calins"]
+ignore_missing_imports = true
+check_untyped_defs = false
+warn_unused_ignores = true

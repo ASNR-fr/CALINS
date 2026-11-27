@@ -1,4 +1,19 @@
-# Developer Manual - methods.py
+# Developer Manual - Data I/O and core computations
+
+The functions formerly gathered in *methods.py* are split into the following modules (all public functions remain available at the top level, e.g. `cl.calcul_E`):
+
+| Module | Content |
+| :-- | :-- |
+| `calins.io.sdf` | reading/condensing of *.sdf* sensitivity files (`format_sensi_to_dataframe`, `condense_sdf`, ...) |
+| `calins.io.covariances` | covariance readers (`read_covariances`, `detect_format`) and one sub-module per format: `coverx`, `comac`, `gendf`, `xlsx` |
+| `calins.core.alignment` | construction of the aligned vectors and matrices (`make_sensi_vectors`, `make_cov_matrix`, ...) |
+| `calins.core.linalg` | Cholesky factorization and solves of symmetric positive-definite matrices |
+| `calins.core.nuclides` | isotope/reaction identifiers conversions |
+| `calins.analysis.similarity` | similarity indices (`calcul_E`, `calcul_SSR`, `calcul_G_CEA`, `calcul_G`, `calcul_Ck`) |
+| `calins.analysis.screening`, `calins.analysis.comparison` | sensitivity screening and comparison of cases |
+| `calins.datatypes` | typed return values (`CovarianceData`, `SensitivityData`, `SimilarityResult`, `USLResult`) |
+
+***Note***: the former module paths (`calins.src.methods`, `calins.src.classes`, ...) are kept as deprecated aliases and emit a `DeprecationWarning`.
 
 Matrix multiplications are performed with the Python operator "A @ B", fully equivalent to numpy.matmul.
 
@@ -31,7 +46,7 @@ Where:
 
 Covariance matrix DataFrames are built as follows:
 
-| ISO_H | REAC_H | ISO_V | REAC_V | STD |
+| ISO_H | REAC_H | ISO_V | REAC_V | COV |
 | :-: | :-: | :-: | :-: | :-: |
 |iso1_h|reac1_h[iso1_h] | iso1_v|reac1_v[iso1_v] |$Cov^{(1, 1), (1, 1)}$
 |iso1_h|reac2_h[iso1_h] | iso1_v|reac2_v[iso1_v] |$Cov^{(1, 2), (1, 2)}$
@@ -47,11 +62,14 @@ Where:
 - reac r_v[iso i_v]: reaction identification number (as per *reac_trad* dictionary), with energy groups decreasing vertically;
 - $Cov^{(i_h, r_h), (i_v, r_v)}$: 2D python list [[. , . , ..], [. , . , ..], ..] containing the multi-group covariance sub-matrix for reaction r_h of isotope i_h and reaction r_v of isotope i_v;
 
-There is, among others, a format_..._to_dataframe(...) function for each type of covariance matrix. Currently readable matrices are:
+***Note***: the energy bins are not stored in the DataFrame (CALINS < 1.0 used a pseudo-row `(0, 0, 0, 0)` for this purpose, and the column was named `STD`). Every reader returns a `CovarianceData` named tuple `(cov_dataf, e_bins, group_nb, header)`, so that the energy bins are carried separately. Legacy DataFrames/Excel files (pseudo-row, `STD` column) are still accepted and converted on reading.
+
+There is, among others, a format_..._to_dataframe(...) function for each type of covariance matrix, and `read_covariances(path, format)` dispatches to the right one. Currently readable matrices are:
 - SCALE COVERX binary format (file form)
 - SCALE COVERX text format (file form)
 - COMAC (folder of files)
 - GENDF (file form)
+- Excel files written by `NDCovariances.write_xlsx()` (sheets `COV` and `E_BINS`)
 
 **Note**: The **recommended approach** is to use the *NDCovariances* class which provides a unified interface to all these formats with automatic format detection (format='auto'). The class handles format-specific parsing internally and provides the standardized DataFrame via the `cov_dataf` attribute, along with extracted metadata (energy bins, group numbers, iso-reac list).
 
@@ -68,6 +86,13 @@ This list is first built as either the intersection or the union of the isotope�
 
 WARNING: If non-conventional isotopes such as "h-poly" (ID=1901) appear in the isotope–reaction list derived from sensitivity vectors but not in the variance–covariance DataFrame, the DataFrame is enriched so as to include variance–covariance data for this isotope, provided its base isotope (here h-1, ID=1001) is already present in the DataFrame. The data used for this non-conventional isotope are copied from those of the base isotope. The current method for detecting non-conventional isotopes is to check whether the hundreds digit of their ID is greater than or equal to 3 (example: h-poly / 1901 → 9 ≥ 3), according to our observations.
 The same principle is applied for isotopes with a "natural" form (ID=xx000) in the variance–covariance data. If an isotope from sensitivity vectors is absent from the covariance DataFrame, the code checks whether data for its natural form are present. If so, the DataFrame is enriched with a copy of these data, associated with the originally missing isotope (and its reactions).
+
+The covariance matrix returned by *make_cov_matrix* is a **sparse** `scipy.sparse.csr_matrix` (most of the isotope-reaction blocks are empty). Products such as `S @ cov_mat @ S.T` work unchanged; use `cov_mat.toarray()` to get a dense array.
+
+## Linear algebra
+Related module: *calins.core.linalg*
+
+The matrices inverted in the GLLSM (e.g. $C_{S_{exp}W_0S_{exp}^t} = S_{exp} \cdot Cov \cdot S_{exp}^t + C_{exp}$) are symmetric positive-definite. Instead of computing explicit inverses, they are factorized once with a Cholesky decomposition (`spd_factor`) and the linear systems are solved with `spd_solve`. `inv_spd` is kept for the cases where the full inverse is really needed.
 
 Note: At this stage, a filter excluding the TOTAL reaction is applied to the isotope–reaction list.
 

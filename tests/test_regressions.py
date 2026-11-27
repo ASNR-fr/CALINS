@@ -12,14 +12,36 @@ import pytest  # noqa: E402
 import calins as cl  # noqa: E402
 from tests.conftest import input_path, make_bench_variants  # noqa: E402
 
-
 # --------------------------------------------------------------------------- package
 
 
-def test_public_modules_are_the_repo_modules():
+@pytest.mark.filterwarnings("ignore::DeprecationWarning")
+def test_deprecated_modules_are_aliases():
     import calins.src.logs
 
     assert cl.logs is calins.src.logs
+    assert cl.methods.calcul_E is cl.calcul_E
+    assert cl.classes.Case is cl.Case
+
+
+@pytest.mark.parametrize("name", ["methods", "classes", "plots", "logs", "errors"])
+def test_deprecated_modules_warn(monkeypatch, name):
+    import importlib
+    import sys
+
+    monkeypatch.delitem(sys.modules, f"calins.src.{name}", raising=False)
+    with pytest.warns(DeprecationWarning, match="deprecated"):
+        importlib.import_module(f"calins.src.{name}")
+
+
+def test_deprecated_globals_follow_config(monkeypatch):
+    monkeypatch.setattr(cl.config, "verbose", False)
+    monkeypatch.setattr(cl.config, "offline_export", False)
+    cl.logs.VERBOSE = True
+    cl.classes.OFFLINE_EXPORT = True
+    assert cl.config.verbose is True
+    assert cl.config.offline_export is True
+    assert cl.logs.VERBOSE is True
 
 
 @pytest.mark.parametrize("name", ["np", "pd", "os", "re", "plt", "json", "struct"])
@@ -29,18 +51,25 @@ def test_no_namespace_leak(name):
 
 @pytest.mark.parametrize("session_started", [False, True])
 def test_error_raised_with_no_log_dir(monkeypatch, tmp_path, session_started):
-    # init_log_dir falls back to ~/.CALINS: redirect the home directory
+    import calins._logging as calins_logging
+
+    # config.log_dir = None falls back to ~/.CALINS: redirect the home directory
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setenv("USERPROFILE", str(tmp_path))
-    monkeypatch.setattr(cl.logs, "LOG_DIR", None)
-    monkeypatch.setattr(cl.logs, "session_init", session_started)
+    monkeypatch.setattr(cl.config, "log_dir", None)
+    monkeypatch.setattr(calins_logging, "_session_started", session_started)
     with pytest.raises(cl.UserInputError):
         raise cl.UserInputError("raised without any log directory")
     assert (tmp_path / ".CALINS").is_dir()
 
 
 def test_all_errors_derive_from_calins_error():
-    for err in (cl.UserInputError, cl.EmptyParsingError, cl.SensInputError, cl.DimError):
+    for err in (
+        cl.UserInputError,
+        cl.EmptyParsingError,
+        cl.SensInputError,
+        cl.DimError,
+    ):
         assert issubclass(err, cl.CalinsError)
 
 
@@ -60,17 +89,17 @@ def test_compare_sensitivities_other_formats(case_1, case_2, results_format):
 
 def test_is_values_in_agreement_swaps_sigmas():
     # val2 > val1: sigmas must be swapped along with the values
-    assert cl.methods.is_values_in_agreement(1.0, 2.0, 0.0, 0.3, 4)
-    assert cl.methods.is_values_in_agreement(2.0, 1.0, 0.3, 0.0, 4)
-    assert not cl.methods.is_values_in_agreement(1.0, 2.0, 0.3, 0.0, 1)
-    assert not cl.methods.is_values_in_agreement(2.0, 1.0, 0.0, 0.3, 1)
+    assert cl.is_values_in_agreement(1.0, 2.0, 0.0, 0.3, 4)
+    assert cl.is_values_in_agreement(2.0, 1.0, 0.3, 0.0, 4)
+    assert not cl.is_values_in_agreement(1.0, 2.0, 0.3, 0.0, 1)
+    assert not cl.is_values_in_agreement(2.0, 1.0, 0.0, 0.3, 1)
 
 
 def test_compare_row_uses_sigma_nb_target():
     row1 = {"SENSI_INTEGRAL": 1.0, "STD_INTEGRAL": 0.1}
     row2 = {"SENSI_INTEGRAL": 1.5, "STD_INTEGRAL": 0.1}
-    assert not cl.methods.compare_row(row1, row2, sigma_nb_target=1)
-    assert cl.methods.compare_row(row1, row2, sigma_nb_target=4)
+    assert not cl.compare_row(row1, row2, sigma_nb_target=1)
+    assert cl.compare_row(row1, row2, sigma_nb_target=4)
 
 
 def test_calcul_E_with_reaction_names_does_not_mutate_inputs(case_1, case_2):
@@ -109,7 +138,7 @@ def test_condense_sdf_combines_stds_quadratically(tmp_path):
 
 
 def test_mcnp_special_reaction_does_not_stop_parsing(tmp_path):
-    with open(input_path("sensi_proper_2.sdf"), "r") as f:
+    with open(input_path("sensi_proper_2.sdf")) as f:
         lines = f.readlines()
     # First profile becomes an MCNP special reaction (-2 -> 101)
     lines[6] = "h1.80c       capture           10000     -2\n"
@@ -126,8 +155,10 @@ def test_mcnp_special_reaction_does_not_stop_parsing(tmp_path):
 
 
 def test_plot_specific_covariance_matrix_does_not_mutate_e_bins():
+    from calins.plotting.figures import plot_specific_covariance_matrix
+
     e_bins = [2e7, 3.0]
-    cl.plots.plot_specific_covariance_matrix(np.eye(2) * 1e-4, e_bins)
+    plot_specific_covariance_matrix(np.eye(2) * 1e-4, e_bins)
     plt.close("all")
     assert e_bins == [2e7, 3.0]
 
@@ -136,28 +167,32 @@ def test_plot_specific_covariance_matrix_does_not_mutate_e_bins():
 
 
 def test_offline_control_toggle(monkeypatch):
-    classes = cl.classes
-    monkeypatch.setattr(classes, "OFFLINE_EXPORT", True)
-    classes.offline_control()
-    classes.offline_control()
-    assert classes.plotlyjs_fig_include is False
-    intro = "".join(classes.HTML_intro)
-    assert intro.count("<script type='text/javascript'>") == 1
+    from calins.reporting import html
 
-    monkeypatch.setattr(classes, "OFFLINE_EXPORT", False)
-    classes.offline_control()
-    assert classes.plotlyjs_fig_include == "cdn"
-    assert classes.HTML_intro == cl.plots.HTML_intro
+    monkeypatch.setattr(cl.config, "offline_export", True)
+    html.offline_control()
+    intro, plotlyjs_include = html.offline_control()
+    assert plotlyjs_include is False
+    assert "".join(intro).count("<script type='text/javascript'>") == 1
+
+    monkeypatch.setattr(cl.config, "offline_export", False)
+    intro, plotlyjs_include = html.offline_control()
+    assert plotlyjs_include == "cdn"
+    assert intro == html.HTML_intro
 
 
 def test_inv_spd_raises_on_non_spd_matrix():
+    from calins.core.linalg import inv_spd
+
     with pytest.raises(cl.CalinsError):
-        cl.classes._inv_spd(np.array([[1.0, 2.0], [2.0, 1.0]]))
+        inv_spd(np.array([[1.0, 2.0], [2.0, 1.0]]))
 
 
 def test_inv_spd_inverse():
+    from calins.core.linalg import inv_spd
+
     mat = np.array([[4.0, 1.0], [1.0, 3.0]])
-    assert cl.classes._inv_spd(mat) @ mat == pytest.approx(np.eye(2))
+    assert inv_spd(mat) @ mat == pytest.approx(np.eye(2))
 
 
 def test_write_txt_formats_every_energy_bin(cov_txt, tmp_path):
@@ -165,7 +200,7 @@ def test_write_txt_formats_every_energy_bin(cov_txt, tmp_path):
     cov_txt.write_txt(str(output))
     content = output.read_text()
     for e_bin in cov_txt.e_bins:
-        assert "{:.7E}".format(e_bin) in content
+        assert f"{e_bin:.7E}" in content
 
     reread = cl.NDCovariances(str(output), format="coverx_text")
     assert reread.e_bins == pytest.approx(cov_txt.e_bins)
@@ -179,7 +214,9 @@ def bench_variants(tmp_path_factory):
 
 
 @pytest.mark.parametrize("gllsm", [True, False])
-def test_assimilation_without_application_case(cov_txt, bench_variants, tmp_path, gllsm):
+def test_assimilation_without_application_case(
+    cov_txt, bench_variants, tmp_path, gllsm
+):
     html = tmp_path / "no_appl.html"
     assim = cl.Assimilation(
         benchmarks_list=bench_variants,

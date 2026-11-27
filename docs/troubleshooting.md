@@ -54,10 +54,10 @@ pip install -r requirements.txt
 ## Getting Help
 
 If you encounter issues not covered here:
-- Check the logs in `~/.CALINS/` for detailed error messages
+- Check the logs in `~/.CALINS/` (or `cl.config.log_dir`) for detailed error messages
 - Review the `USER_EXAMPLES.ipynb` notebook for working examples
 - Open an issue on GitHub with:
   - Description of the problem
   - Minimal code to reproduce the issue
   - Error messages and logs
-  - CALINS version and Python version
+  - CALINS version (`cl.__version__`) and Python version

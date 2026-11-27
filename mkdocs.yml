@@ -24,12 +24,12 @@ nav:
     - Validation Methods for the USL: theory/validation-methods.md
     - Reflections on Experimental Correlations: theory/experimental-correlations.md
   - Developer Manual:
-    - methods.py: developer-manual/methods.md
-    - classes.py: developer-manual/classes.md
-    - plots.py: developer-manual/plots.md
-    - class_plot_helpers.py: developer-manual/class_plot_helpers.md
-    - errors.py: developer-manual/errors.md
-    - logs.py: developer-manual/logs.md
+    - Data I/O and core computations: developer-manual/methods.md
+    - Domain classes: developer-manual/classes.md
+    - Figures and HTML components: developer-manual/plots.md
+    - Plotting helpers: developer-manual/class_plot_helpers.md
+    - Exceptions: developer-manual/errors.md
+    - Configuration and logs: developer-manual/logs.md
   - Contributing: contributing.md
   - Troubleshooting: troubleshooting.md
   - Citation: citation.md

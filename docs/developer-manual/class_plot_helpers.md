@@ -1,6 +1,6 @@
-# Developer Manual - class_plot_helpers.py
+# Developer Manual - Plotting helpers (calins.plotting.helpers)
 
-`class_plot_helpers.py` contains the shared plotting workflows used by the CALINS domain classes. It sits between the object-specific plotting methods in `classes.py` and the generic Plotly/HTML primitives in `plots.py`.
+`calins.plotting.helpers` (formerly `class_plot_helpers.py`) contains the shared plotting workflows used by the CALINS domain classes. It sits between the object-specific plotting methods of the classes and the generic Plotly/HTML primitives of `calins.plotting.figures` and `calins.reporting.html`.
 
 This module is an internal implementation module. Its functions are intended to keep the public methods of `Case`, `Uncertainty`, and `Assimilation` concise and consistent; users should use those class methods rather than calling these helpers directly.
 
@@ -8,9 +8,9 @@ This module is an internal implementation module. Its functions are intended to 
 
 The plotting responsibilities are split as follows:
 
-- `plots.py` provides generic Plotly figure factories and HTML components. It has no knowledge of CALINS objects or their data model.
-- `class_plot_helpers.py` prepares CALINS-specific vectors, isotope-reaction selections, units, and reusable sets of figures.
-- `classes.py` exposes the public plotting/export methods and assembles the complete HTML reports, including their tables, tabs, and report-specific content.
+- `calins.plotting.figures` and `calins.reporting.html` provide generic Plotly figure factories and HTML components. They have no knowledge of CALINS objects or their data model.
+- `calins.plotting.helpers` prepares CALINS-specific vectors, isotope-reaction selections, units, and reusable sets of figures.
+- the classes expose the public plotting/export methods, and the report mixins of `calins.reporting` (`case_report`, `uncertainty_report`, `assimilation_report`) assemble the complete HTML reports, including their tables, tabs, and report-specific content.
 
 This separation makes it possible to reuse a figure workflow across multiple classes without moving high-level report composition outside the owning class.
 

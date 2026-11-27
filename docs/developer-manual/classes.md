@@ -1,4 +1,16 @@
-# Developer Manual - classes.py
+# Developer Manual - Domain classes
+
+The classes formerly gathered in *classes.py* are now defined in their own modules (they remain available at the top level, e.g. `cl.Case`):
+
+| Class | Module |
+| :-- | :-- |
+| *Case* | `calins.case` |
+| *NDCovariances* | `calins.covariances` |
+| *Uncertainty* | `calins.analysis.uncertainty` |
+| *Bias* | `calins.analysis.bias` |
+| *Assimilation* | `calins.assimilation.gllsm` (USL methods in `calins.assimilation.usl`) |
+
+The HTML export methods of *Case*, *Uncertainty* and *Assimilation* are implemented in mixins of the `calins.reporting` package (`CaseReportMixin`, `UncertaintyReportMixin`, `AssimilationReportMixin`).
 
 ## Case
 The *Case* object allows building an application case (or benchmark case) from a sensitivity file (*.sdf*) and storing the relevant data associated with the Case. Using an object makes this information easily accessible. The available attributes are as follows:
@@ -7,7 +19,7 @@ The *Case* object allows building an application case (or benchmark case) from a
 - *Case.group_nb*: number of energy groups in the used mesh;
 - *Case.e_bins*: energy group boundaries of the used mesh;
 - *Case.iso_reac_list*: list of isotope-reaction pairs for which data are available in the sensitivity file, in the form of isotope and reaction ID numbers;
-- *Case.sensitivities*: DataFrame containing the sensitivities of the case, obtained using the function *format_sensi_to_dataframe(...)* (*methods.py*);
+- *Case.sensitivities*: DataFrame containing the sensitivities of the case, obtained using the function *format_sensi_to_dataframe(...)* (*calins.io.sdf*);
 - *Case.resp_calc*: calculated/modeled response value;
 - *Case.sigma_resp_calc*: uncertainty on the calculated/modeled response;
 - *Case.resp_expe*: experimental response value (for benchmark cases);
@@ -21,11 +33,11 @@ The *NDCovariances* object provides a unified interface for loading and managing
 The available attributes are:
 - *NDCovariances.input_path*: path to the covariance file;
 - *NDCovariances.format*: detected or specified format ('coverx', 'coverx_text', 'comac', 'gendf', 'xlsx', or 'auto');
-- *NDCovariances.cov_dataf*: DataFrame containing the covariance data in standardized format;
+- *NDCovariances.cov_dataf*: DataFrame containing the covariance data in standardized format (columns `ISO_H`, `REAC_H`, `ISO_V`, `REAC_V`, `COV`);
 - *NDCovariances.e_bins*: energy group boundaries;
 - *NDCovariances.group_nb*: number of energy groups;
 - *NDCovariances.header*: original file header (if available);
-- *NDCovariances.iso_reac_list*: list of (isotope, reaction) pairs present in the covariance data, automatically extracted and filtered to exclude energy bin entries.
+- *NDCovariances.iso_reac_list*: list of (isotope, reaction) pairs present in the covariance data, automatically extracted.
 
 The object supports automatic format detection (using `format='auto'`) and provides `write_xlsx()` and `write_txt()` methods for exporting covariance data to Excel or COVERX text format, enabling full round-trip export/import cycles.
 
@@ -106,12 +118,14 @@ Finally, the *Bias* object is only invoked as a property of the *Assimilation* o
 ---
 
 ## Assimilation
-The *Assimilation* object performs GLLSM based on a list of benchmark cases, an application case, and a covariance matrix. Benchmark cases and the application case can be either paths to *SDF* files or *Case* objects. The covariance data must be provided as an *NDCovariances* object or an *Assimilation* object. This class uses functions from *methods*, *plots*, and *errors* to format the data, build vector/matrix objects, performs assimilation through GLLSM, and display useful data as plots.
+The *Assimilation* object performs GLLSM based on a list of benchmark cases, an application case, and a covariance matrix. Benchmark cases and the application case can be either paths to *SDF* files or *Case* objects. The covariance data must be provided as an *NDCovariances* object or an *Assimilation* object. This class uses the modules *calins.core*, *calins.analysis*, *calins.plotting* and *calins.exceptions* to format the data, build vector/matrix objects, performs assimilation through GLLSM, and display useful data as plots.
 
 The GLLSM assimilation and the validation methods can be enabled or disabled independently with the constructor flags:
 - *gllsm=True* (by default) computes the GLLSM adjustment and the GLLSM-based USL. 
 - *validation_methods=True* (by default) computes the parametric, nonparametric, Whisper, and trending USL methods;
 - at least one of the two flags must remain *True*.
+
+By default (*auto_run=True*), the whole computation is done by the constructor. With *auto_run=False*, the constructor only loads and checks the data (steps 1 to 4 below): the result attributes (*prior_uncertainty*, *bias*, *USL_gllsm*, ...) are `None` and *Assimilation.has_run* is `False` until *Assimilation.run()* is called. *run()* performs the remaining steps, writes the HTML report if *output_html_path* was given, and returns the object itself (a second call does nothing).
 
 Initialization of an *Assimilation* object consists of several main steps:
 1. Formatting sensitivity data (benchmarks and application case) into a DataFrame;
@@ -145,7 +159,7 @@ It also exposes two static plotting methods for the relative nuclear-data adjust
 
 ### USL Validation Methods
 
-The *Assimilation* object can automatically compute the GLLSM USL and four independent validation-method USLs upon initialization. Results are stored as dictionary attributes:
+The *Assimilation* object can automatically compute the GLLSM USL and four independent validation-method USLs upon initialization. Results are stored as `USLResult` attributes: a `dict` subclass whose keys are also readable as attributes (`assim.USL_gllsm["USL"]` or `assim.USL_gllsm.USL`), with an additional `method` attribute (`"gllsm"`, `"parametric"`, ...) that is not a key:
 
 - **`calcul_USL_gllsm(coverage=0.95, confidence=0.95)`** — Uses the GLLSM bias and a coverage factor approach based on the noncentral t-distribution. Returns `self.USL_gllsm` with keys: `'USL'`, `'calculational_margin'`, `'bias'`, `'std'`, `'K'`, `'N'`, `'coverage'`, `'confidence'`. This method is disabled when `gllsm=False`.
 
@@ -158,5 +172,7 @@ The *Assimilation* object can automatically compute the GLLSM USL and four indep
 - **`calcul_USL_trending(coverage=0.95, confidence=0.95)`** — Performs a weighted linear regression of $\tilde{k}_i$ as a function of $C_k$, evaluates the bias at the maximum $C_k$, and applies the NUREG/CR-6698 single-sided lower tolerance band. A t-test determines whether the fitted trend is statistically significant. Returns `self.USL_trending` with keys: `'USL'`, `'calculational_margin'`, `'beta_0'`, `'beta_1'`, `'beta_x'`, `'sigma_beta_x'`, `'S_p'`, `'sigma_fit'`, `'sigma_bar'`, `'S_xx'`, `'x_bar'`, `'k_bar'`, `'x_eval'`, `'Delta_m'`, `'N'`, `'confidence'`, `'coverage'`, `'t_fit'`, `'t_critical'`, `'trend_significant'`. `'USL'` and `'calculational_margin'` are `None` when fewer than three non-removed benchmarks are available.
 
 The four independent validation methods are disabled when `validation_methods=False`. All enabled methods use the common USL formula: $\text{USL} = 1 - \text{CM} - \text{MOS}$, where MOS (Margin of Subcriticality) defaults to 0.05.
+
+The computations themselves are pure functions of `calins.assimilation.usl`, usable without an *Assimilation* object (they return plain dictionaries with the same keys): `usl_gllsm(bias, bias_std, N, ...)`, `usl_parametric(k_tilde, sigma, ...)`, `usl_nonparametric(k_tilde, sigma, ...)`, `usl_whisper(k_tilde, sigma, ck_values, ...)` and `usl_trending(k_tilde, sigma, ck_values, ...)`, as well as the building blocks `kappa_tolerance_factor`, `whisper_benchmark_weights`, `whisper_extreme_value_cdf` and `whisper_extreme_value_mean`. The `calcul_USL_*` methods only gather the scaled benchmark responses $\tilde{k}_i$, their uncertainties and the $C_k$ values from the object, call these functions and wrap the result in a `USLResult`.
 
 For theoretical details, see the [Validation Methods](../theory/validation-methods.md) page.

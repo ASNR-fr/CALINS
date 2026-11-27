@@ -1,4 +1,6 @@
-# Developer Manual - plots.py
+# Developer Manual - Figures and HTML components
+
+The functions formerly gathered in *plots.py* are split between `calins.plotting.figures` (Plotly figures) and `calins.reporting.html` (HTML components: tabs, tables, tips, offline/online plotly.js header).
 
 The functions use the *Plotly* visualization package (v5.14), especially its *plotly.express* module. This package is ergonomic and explicit, allowing manipulation of each graph as a batch of HTML data, enabling the combination of multiple graphs in a single *.html* file if needed.
 

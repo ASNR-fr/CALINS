@@ -32,10 +32,10 @@ cov_data = cl.NDCovariances(input_path='scale_44g.txt', format='coverx_text')
 cov_data = cl.NDCovariances(input_path='path/to/comac_folder', format='comac')
 
 # Load GENDF format
-cov_data = cl.NDCovariances(input_path='gendf_file', format='gendf')
+cov_data = cl.NDCovariances(input_path='path/to/gendf_folder', format='gendf')
 
 # Load from Excel (previously exported)
-cov_data = cl.NDCovariances(input_path='covariance.xlsx', format='xlsx')
+cov_data = cl.NDCovariances(input_path='path/to/covariance.xlsx', format='xlsx')
 ```
 
 Supported formats: `'coverx'`, `'coverx_text'`, `'comac'`, `'gendf'`, `'xlsx'`, `'auto'`
@@ -50,6 +50,7 @@ import calins as cl
 cov_data = cl.NDCovariances(input_path='scale_44g', format='coverx')
 
 # Access the DataFrame containing covariance data
+# (columns ISO_H, REAC_H, ISO_V, REAC_V, COV - one row per covariance sub-matrix)
 cov_df = cov_data.cov_dataf
 
 # Access metadata
@@ -84,7 +85,7 @@ import calins as cl
 
 cov_data = cl.NDCovariances(input_path='scale_44g', format='coverx')
 
-# Export to Excel
+# Export to Excel (sheet "COV" for the covariance blocks, sheet "E_BINS" for the energy bins)
 cov_data.write_xlsx('covariance_export.xlsx')
 ```
 

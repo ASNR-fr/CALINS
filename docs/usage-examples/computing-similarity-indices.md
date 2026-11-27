@@ -27,12 +27,12 @@ print(f"SS overlap index: {SSR_index}")
 
 ## Partial decomposition and sub-list indices
 
-All indices support `return_partial=True` (for E, Ck, G) or `return_decomposition=True` (for SSR), returning a DataFrame with each isotope-reaction contribution.
+All indices support `return_partial=True` (for E, Ck, G) or `return_decomposition=True` (for SSR), returning a DataFrame with each isotope-reaction contribution. When details are requested, the result is a `SimilarityResult`: a `dict` whose keys are also readable as attributes (`E_result["partial"]` or `E_result.partial`), and convertible with `float(E_result)`. Without details, the bare value is returned.
 
 ```python
 # Partial decomposition per iso-reac
 E_result = cl.calcul_E(case1, case2, reac_list=reac_list, return_partial=True)
-# E_result = {"total_value": float, "partial": DataFrame[ISO, REAC, ISO_NAME, REAC_NAME, SIMILARITY, CONTRIBUTION TO TOTAL SIMILARITY]}
+# E_result = SimilarityResult({"total_value": float, "partial": DataFrame[ISO, REAC, ISO_NAME, REAC_NAME, SIMILARITY, CONTRIBUTION TO TOTAL SIMILARITY]})
 
 Ck_result = cl.calcul_Ck(case1, case2, cov_df, reac_list=reac_list, return_partial=True)
 G_result = cl.calcul_G(case1, case2, reac_list=reac_list, return_partial=True)
