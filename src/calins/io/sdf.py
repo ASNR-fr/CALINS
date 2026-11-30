@@ -98,7 +98,13 @@ def _read_group_nb(lines_sensi, input_sdf_path):
 def _read_energy_bins(lines_sensi, group_nb, input_sdf_path):
     for i, line in enumerate(lines_sensi):
         if "energy boundaries" in line:
-            return _read_values(lines_sensi, i + 1, ceil((group_nb + 1) / 5))
+            e_bins = _read_values(lines_sensi, i + 1, ceil((group_nb + 1) / 5))
+            # Check if energy bins are sorted in descending order
+            if e_bins != sorted(e_bins, reverse=True):
+                raise UserInputError(
+                    f"The energy binning of the sdf file is not sorted in descending order (as requested by TSUNAMI format) - Check your sdf file : {os.path.basename(input_sdf_path)}"
+                )
+            return e_bins
         if i > 500:
             break
     raise EmptyParsingError(
@@ -189,10 +195,10 @@ def read_sdf(
     )
 
 
-def condense_binning(values, i_ebins, o_ebins, std=False):
-    sorted_input, sorted_input_reverse = sorted(i_ebins[:], reverse=False), sorted(
-        i_ebins[:], reverse=True
-    )
+def _get_boundaries_idx(i_ebins, o_ebins):
+    """Return sorted output boundaries and their indices in an input binning."""
+    sorted_input = sorted(i_ebins)
+    sorted_input_reverse = sorted(i_ebins, reverse=True)
     if sorted_input == i_ebins:
         reverse_sort = False
     elif sorted_input_reverse == i_ebins:
@@ -200,21 +206,34 @@ def condense_binning(values, i_ebins, o_ebins, std=False):
     else:
         raise ValueError("The energy binning of the sdf file is not sorted")
 
-    o_ebins = sorted(o_ebins, reverse=reverse_sort)
+    sorted_o_ebins = sorted(o_ebins, reverse=reverse_sort)
 
-    def find_boundary_idx(o_ebin, i_ebins):
+    def find_boundary_idx(o_ebin):
         try:
             return i_ebins.index(o_ebin)
         except ValueError:
             for i, ebin in enumerate(i_ebins):
                 if abs(o_ebin - ebin) / o_ebin < 0.0001:
+                    warn(
+                        f"The output energy binning for condensation has a binning that is (<)0.01% different from input binning: input {ebin}, output {o_ebin}"
+                    )
                     return i
             raise UserInputError(
                 f"The two energy binings are not compatibles for compression\n\
                 Output ebin {o_ebin} not in input ebins {i_ebins}"
             )
 
-    boundaries_idx = [find_boundary_idx(o_ebin, i_ebins) for o_ebin in o_ebins]
+    boundaries_idx = [find_boundary_idx(o_ebin) for o_ebin in sorted_o_ebins]
+    return sorted_o_ebins, boundaries_idx
+
+
+def condense_binning(values, i_ebins=None, o_ebins=None, std=False, boundaries_idx=None):
+    if boundaries_idx is None:
+        if i_ebins is None or o_ebins is None:
+            raise UserInputError(
+                "condense_binning requires i_ebins and o_ebins, or boundaries_idx."
+            )
+        _, boundaries_idx = _get_boundaries_idx(i_ebins, o_ebins)
 
     output_values = [
         (
@@ -260,26 +279,19 @@ def condense_sdf(input_sdf_path: str, output_ebins: list, output_sdf_path: str):
     # Only the TSUNAMI-B format contains a group-wise standard deviation block
     has_std_block = layout.has_std_block
 
+    energy_bins = _read_energy_bins(lines_sensi, group_nb, input_sdf_path)
+    output_ebins, boundaries_idx = _get_boundaries_idx(energy_bins, output_ebins)
+
+    ngroup = len(output_ebins) - 1
+    lines_output[1] = f"{ngroup: >10} number of neutron groups\n"
+
     for i, line in enumerate(lines_sensi):
         if line.startswith("energy boundaries"):
-            energy_bins = [
-                float(x)
-                for x in "".join(
-                    lines_sensi[i + 1 : i + 1 + ceil((group_nb + 1) / 5)]
-                ).split()
-            ]
-            energy_bins = sorted(energy_bins, reverse=True)
-
-            ngroup = len(output_ebins) - 1
-
-            lines_output[1] = f"{ngroup: >10} number of neutron groups\n"
-
             text = ""
             for idx, energy in enumerate(output_ebins):
-                energy = f"{energy:.6E}"
                 if idx > 0 and idx % 5 == 0:
                     text += "\n"
-                text += f"{energy: >14}"
+                text += f"{energy:.6E}".rjust(14)
             text += "\n"
 
             for idx in range(ceil((group_nb + 1) / 5)):
@@ -287,27 +299,7 @@ def condense_sdf(input_sdf_path: str, output_ebins: list, output_sdf_path: str):
                     lines_output[i + 1 + idx] = text
                 else:
                     lines_output[i + 1 + idx] = ""
-
             break
-
-    for o_ebin in output_ebins:
-        try:
-            bound = energy_bins.index(o_ebin)
-            found = True
-        except:
-            found = False
-            for i, ebin in enumerate(energy_bins):
-                if abs(o_ebin - ebin) / o_ebin < 0.0001:
-                    found = True
-                    warn(
-                        f"The ouput energy binning for condensation have a binning that is (<)0.01% different from input binning : input {ebin}, ouput {o_ebin}"
-                    )
-                    break
-        if not found:
-            raise UserInputError(
-                f"The two energy binings are not compatibles for compression\n\
-                Output ebin {o_ebin} not in input ebins {energy_bins}"
-            )
 
     pass_line = 0
 
@@ -331,7 +323,7 @@ def condense_sdf(input_sdf_path: str, output_ebins: list, output_sdf_path: str):
                     ]
                 ).split()
             ]
-            sensis = condense_binning(sensis, i_ebins=energy_bins, o_ebins=output_ebins)
+            sensis = condense_binning(sensis, boundaries_idx=boundaries_idx)
             sensis = [f"{sensi:.6E}" for sensi in sensis]
 
             text = ""
@@ -356,7 +348,7 @@ def condense_sdf(input_sdf_path: str, output_ebins: list, output_sdf_path: str):
                 ]
                 # Group-wise standard deviations are combined quadratically
                 stds = condense_binning(
-                    stds, i_ebins=energy_bins, o_ebins=output_ebins, std=True
+                    stds, std=True, boundaries_idx=boundaries_idx
                 )
                 for idx, std in enumerate(stds):
                     if idx > 0 and idx % 5 == 0:

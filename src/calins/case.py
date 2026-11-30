@@ -9,6 +9,7 @@ from .constants import reac_trad
 from .core.nuclides import convert_iso_id_to_string, convert_iso_string_to_id
 from .exceptions import DimError, MissingDataError, UserInputError
 from .io.sdf import (
+    _get_boundaries_idx,
     _read_energy_bins,
     _read_group_nb,
     _read_resp_calc,
@@ -435,31 +436,14 @@ class Case(CaseReportMixin):
         """
 
         energy_bins = self.e_bins
-        for o_ebin in output_ebins:
-            try:
-                bound = energy_bins.index(o_ebin)
-                found = True
-            except:
-                found = False
-                for i, ebin in enumerate(energy_bins):
-                    if abs(o_ebin - ebin) / o_ebin < 0.0001:
-                        found = True
-                        warn(
-                            f"The ouput energy binning for condensation have a binning that is (<)0.01% different from input binning : input {ebin}, ouput {o_ebin}"
-                        )
-                        break
-            if not found:
-                raise UserInputError(
-                    f"The two energy binings are not compatibles for compression\n\
-                    Output ebin {o_ebin} not in input ebins {energy_bins}"
-                )
-
-        pass_line = 0
+        output_ebins, boundaries_idx = _get_boundaries_idx(
+            energy_bins, output_ebins
+        )
 
         for i, row in self.sensitivities.iterrows():
             sensis = row["SENSI"]
             self.sensitivities.at[i, "SENSI"] = condense_binning(
-                sensis, i_ebins=energy_bins, o_ebins=output_ebins
+                sensis, boundaries_idx=boundaries_idx
             )
 
         self.e_bins = output_ebins
