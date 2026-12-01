@@ -62,6 +62,14 @@ def format_comac_to_dataframe(input_path: str):
         if not os.path.isfile(os.path.join(cov_root, file)):
             continue
 
+        if not 'cov' in file.lower():
+            warn(f"File {file} is not a COMAC covariance file - it is ignored.")
+            continue
+
+        if '.' in file:
+            warn(f"File {file} has an extension - it is ignored.")
+            continue
+
         with open(os.path.join(cov_root, file)) as f:
             lines = f.readlines()
 
