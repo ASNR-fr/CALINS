@@ -91,7 +91,7 @@ class Assimilation(USLMixin, AssimilationReportMixin):
         ``'Delta_m'``, ``'s_k'``, ``'sigma_bar_k'``, ``'N'``, ``'coverage'``, ``'confidence'``, ``'shapiro_stat'``, ``'shapiro_pvalue'``, ``'normality_passed'``.
     USL_nonparametric : USLResult (dict)
         Nonparametric rank-order USL results (distribution-free). Keys: ``'USL'``, ``'calculational_margin'``, ``'beta'``, ``'sigma_beta'``, ``'min_k_tilde'``,
-        ``'Delta_m'``, ``'sigma_worst'``, ``'CNP'``, ``'m_NP'``, ``'N'``, ``'coverage'``, ``'n_sigma'``.
+        ``'Delta_m'``, ``'sigma_worst'``, ``'CNP'``, ``'m_NP'``, ``'N'``, ``'coverage'``.
         ``'USL'`` and ``'calculational_margin'`` are ``None`` when CNP ≤ 0.4 (insufficient benchmarks).
     USL_whisper : USLResult (dict)
         Whisper extreme-value USL results (Ck-weighted). Keys: ``'USL'``, ``'calculational_margin'``, ``'beta_ev'``, ``'sigma_beta'``, ``'Delta_m'``,

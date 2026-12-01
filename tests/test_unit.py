@@ -506,7 +506,6 @@ class TestFunctions(unittest.TestCase):
 
         # Check default parameters
         self.assertEqual(assim.USL_nonparametric["coverage"], 0.95)
-        self.assertEqual(assim.USL_nonparametric["n_sigma"], 1.645)
         self.assertEqual(assim.USL_nonparametric["N"], 1)
 
         # With 1 benchmark: CNP = 1 - 0.95^1 = 0.05, which is <= 0.4 -> USL should be None
@@ -522,7 +521,7 @@ class TestFunctions(unittest.TestCase):
             places=10,
         )
 
-        # Check sigma_beta = n_sigma * sigma_worst
+        # Check sigma_beta = sigma_worst
         self.assertAlmostEqual(
             assim.USL_nonparametric["sigma_beta"],
             assim.USL_nonparametric["sigma_worst"],

@@ -555,7 +555,7 @@ class AssimilationReportMixin:
                 f"{tip('Bias from the worst-case benchmark: β = k̃_min − 1. Uses the most conservative single data point.')}Bias β = k̃<sub>min</sub> - 1",
                 f"{tip('Non-conservative bias adjustment: Δm = max(0, β). Adds a penalty when the worst-case bias is positive.')}Noncons. bias adj. Δ<sub>m</sub>",
                 f"{tip('Combined experimental + calculational uncertainty of the worst-case benchmark: σ = √(σ_exp² + σ_calc²).')}σ worst-case",
-                f"{tip('Bias uncertainty = n_σ × σ_worst. The multiplier n_σ (default 1.645 ≈ 95% one-sided confidence) expands the worst-case uncertainty.')}Bias unc. = {npr['n_sigma']}×σ",
+                f"{tip('Bias uncertainty = σ_worst. The worst-case uncertainty.')}Bias unc. = σ<sub>worst</sub>",
                 f"{tip('Nonparametric confidence level: C_NP = 1 − coverage^N. Probability that the minimum of N samples bounds at least the coverage fraction of the population.')}Confidence level C<sub>NP</sub> (coverage={npr['coverage']})",
             ]
             nparam_values = [
@@ -571,7 +571,7 @@ class AssimilationReportMixin:
                 nparam_labels.extend(
                     [
                         f"{tip('Additional margin based on C_NP. Compensates for limited confidence when few benchmarks are available. Ranges from 0 (C_NP > 0.9) to 0.05 (C_NP > 0.4).')}Additional nonparam. margin m<sub>NP</sub>",
-                        f"{tip('Total calculational margin combining the worst-case bias, its expanded uncertainty, and the nonparametric penalty.')}<b>Calc. Margin = -β + {npr['n_sigma']}×σ + m<sub>NP</sub> </b>",
+                        f"{tip('Total calculational margin combining the worst-case bias, its uncertainty, and the nonparametric penalty.')}<b>Calc. Margin = -β + σ<sub>worst</sub> + m<sub>NP</sub> </b>",
                         f"{tip('Upper Subcritical Limit = 1 − MOS − CM.')}<b>USL = 1 - {self.MOS} - CM</b>",
                     ]
                 )
