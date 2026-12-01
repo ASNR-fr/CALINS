@@ -227,7 +227,6 @@ def usl_nonparametric(k_tilde, sigma, MOS, coverage=0.95, n_sigma=1.645):
         "USL": 1.0 - CM - MOS if CM is not None else None,
         "N": N,
         "coverage": coverage,
-        "n_sigma": n_sigma,
     }
 
 

@@ -501,7 +501,6 @@ class TestFunctions(unittest.TestCase):
             "m_NP",
             "N",
             "coverage",
-            "n_sigma",
         }
         self.assertEqual(set(assim.USL_nonparametric.keys()), expected_keys)
 
@@ -526,7 +525,7 @@ class TestFunctions(unittest.TestCase):
         # Check sigma_beta = n_sigma * sigma_worst
         self.assertAlmostEqual(
             assim.USL_nonparametric["sigma_beta"],
-            assim.USL_nonparametric["n_sigma"] * assim.USL_nonparametric["sigma_worst"],
+            assim.USL_nonparametric["sigma_worst"],
             places=10,
         )
 
