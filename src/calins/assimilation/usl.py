@@ -186,7 +186,7 @@ def usl_nonparametric(k_tilde, sigma, MOS, coverage=0.95, n_sigma=1.645):
     beta = k_tilde[idx_min] - 1.0
 
     # Bias uncertainty = combined uncertainty of the worst-case benchmark
-    # In Trumble et al. (1997), and in VADER (SCALE), there is no factor n_sigma to account for a confidence level on the bias uncertainty of the worstcase benchmark (already taken into account in computaiton on CNP).
+    # In Trumble et al. (1997), and in VADER (SCALE), there is no factor n_sigma to account for a confidence level on the bias uncertainty of the worstcase benchmark (one can argue that it is taken into account with CNP term).
     #sigma_beta = n_sigma * sigma[idx_min]
     sigma_beta = sigma[idx_min]
 
@@ -219,7 +219,6 @@ def usl_nonparametric(k_tilde, sigma, MOS, coverage=0.95, n_sigma=1.645):
         "min_k_tilde": k_tilde[idx_min],
         "beta": beta,
         "Delta_m": Delta_m,
-        "sigma_worst": sigma[idx_min],
         "sigma_beta": sigma_beta,
         "CNP": CNP,
         "m_NP": m_NP,

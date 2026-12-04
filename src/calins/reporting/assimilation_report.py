@@ -554,8 +554,7 @@ class AssimilationReportMixin:
                 f"{tip('The minimum scaled multiplication factor k̃ = C/E among all benchmarks. This worst-case benchmark drives the nonparametric bias estimate.')}Min k̃ (worst case)",
                 f"{tip('Bias from the worst-case benchmark: β = k̃_min − 1. Uses the most conservative single data point.')}Bias β = k̃<sub>min</sub> - 1",
                 f"{tip('Non-conservative bias adjustment: Δm = max(0, β). Adds a penalty when the worst-case bias is positive.')}Noncons. bias adj. Δ<sub>m</sub>",
-                f"{tip('Combined experimental + calculational uncertainty of the worst-case benchmark: σ = √(σ_exp² + σ_calc²).')}σ worst-case",
-                f"{tip('Bias uncertainty = σ_worst. The worst-case uncertainty.')}Bias unc. = σ<sub>worst</sub>",
+                f"{tip('Bias uncertainty = σ_worst. Combined experimental + calculational uncertainty of the worst-case benchmark: σ = √(σ_exp² + σ_calc²).')}σ worst-case",
                 f"{tip('Nonparametric confidence level: C_NP = 1 − coverage^N. Probability that the minimum of N samples bounds at least the coverage fraction of the population.')}Confidence level C<sub>NP</sub> (coverage={npr['coverage']})",
             ]
             nparam_values = [
@@ -563,7 +562,6 @@ class AssimilationReportMixin:
                 f"{npr['min_k_tilde']:.6f}",
                 f"{npr['beta']:.6f}",
                 f"{npr['Delta_m']:.6f}",
-                f"{npr['sigma_worst']:.6f}",
                 f"{npr['sigma_beta']:.6f}",
                 f"{npr['CNP']:.6f}",
             ]

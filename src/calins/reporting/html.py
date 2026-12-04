@@ -34,7 +34,7 @@ HTML_intro, HTML_tab, HTML_end = [], [], []
 
 def html_setup():
 
-    with open(DATA_HTML_MODEL) as f:
+    with open(DATA_HTML_MODEL, encoding="utf-8") as f:
         lines = f.readlines()
     global HTML_intro
     global HTML_tab

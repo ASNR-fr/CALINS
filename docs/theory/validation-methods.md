@@ -116,9 +116,10 @@ This takes the most pessimistic benchmark as the bias estimate.
 
 **Step 2 — Bias uncertainty:**
 
-The uncertainty is based on the combined uncertainty of the worst-case benchmark, multiplied by a confidence factor $n_\sigma$ (default 2.6, corresponding to approximately 99% confidence for a normal distribution):
 
-$$\sigma_\beta = n_\sigma \cdot \sigma_{\text{worst}}$$
+The uncertainty is based on the combined uncertainty of the worst-case benchmark, that can be multiplied by a confidence factor $n_\sigma$. In Trumble et al. (1997), and in VADER (SCALE), there is no factor $n_\sigma$ to account for a confidence level on the bias uncertainty of the worstcase benchmark (one can argue that it is taken into account with CNP term) :
+
+$$\sigma_\beta = \sigma_{\text{worst}}$$
 
 **Step 3 — Nonparametric confidence level**:
 
@@ -155,7 +156,7 @@ $$\text{USL} = 1 - \text{CM} - \text{MOS}$$
 | Quantity | Formula |
 |---|---|
 | Bias | $\beta = \min(\tilde{k}_i) - 1$ (worst case) |
-| Bias uncertainty | $n_\sigma \cdot \sigma_{\text{worst}}$ |
+| Bias uncertainty | \sigma_{\text{worst}}$ |
 | CM | $-\beta + \sigma_\beta + \Delta_m + m_{NP}$ |
 | Key hypothesis | **None** on distribution (conservative worst-case) |
 

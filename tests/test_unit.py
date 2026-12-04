@@ -496,7 +496,7 @@ class TestFunctions(unittest.TestCase):
             "sigma_beta",
             "min_k_tilde",
             "Delta_m",
-            "sigma_worst",
+            "sigma_beta",
             "CNP",
             "m_NP",
             "N",
@@ -518,13 +518,6 @@ class TestFunctions(unittest.TestCase):
         self.assertAlmostEqual(
             assim.USL_nonparametric["beta"],
             assim.USL_nonparametric["min_k_tilde"] - 1.0,
-            places=10,
-        )
-
-        # Check sigma_beta = sigma_worst
-        self.assertAlmostEqual(
-            assim.USL_nonparametric["sigma_beta"],
-            assim.USL_nonparametric["sigma_worst"],
             places=10,
         )
 
