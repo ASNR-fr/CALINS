@@ -496,7 +496,6 @@ class TestFunctions(unittest.TestCase):
             "sigma_beta",
             "min_k_tilde",
             "Delta_m",
-            "sigma_beta",
             "CNP",
             "m_NP",
             "N",
