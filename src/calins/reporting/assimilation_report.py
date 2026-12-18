@@ -1049,7 +1049,7 @@ class AssimilationReportMixin:
             (
                 [
                     (
-                        f"{round(x_case.resp_expe - CE_post/1E5, 5)} +/- {round(x_case.sigma_resp_calc, 5)}"
+                        f"{round(x_case.resp_expe + CE_post/1E5, 5)} +/- {round(x_case.sigma_resp_calc, 5)}"
                         if type(CE_post) is not str
                         else None
                     )
