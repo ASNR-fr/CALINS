@@ -4,25 +4,28 @@ import os
 
 import matplotlib.pyplot as plt
 import numpy as np
+import pandas as pd
+from scipy.sparse import issparse
 
 from ._logging import log_exec, write_and_print
 from .constants import reac_trad
 from .core.nuclides import convert_iso_id_to_string, normalize_iso_reac
-from .exceptions import MissingDataError, UserInputError
+from .exceptions import DimError, MissingDataError, UserInputError
 from .io.covariances import detect_format, read_covariances
 from .io.covariances.xlsx import write_covariances_xlsx
 from .plotting.figures import plot_specific_covariance_matrix
 
 __all__ = [
     "NDCovariances",
+    "PosteriorNDCovariances",
 ]
 
 
 def _iso_reac_pairs(cov_dataf):
-    """(isotope, reaction) pairs present in a covariance DataFrame (isotope 0 excluded)."""
+    """(isotope, reaction) pairs present in a covariance DataFrame (isotope 0 excluded), sorted."""
     pairs = set(zip(cov_dataf["ISO_H"].tolist(), cov_dataf["REAC_H"].tolist()))
     pairs |= set(zip(cov_dataf["ISO_V"].tolist(), cov_dataf["REAC_V"].tolist()))
-    return [(iso, reac) for iso, reac in pairs if iso != 0]
+    return sorted((iso, reac) for iso, reac in pairs if iso != 0)
 
 
 class NDCovariances:
@@ -44,7 +47,7 @@ class NDCovariances:
     header : str
         Header information from the covariance file.
     iso_reac_list : list of tuples
-        List of (isotope_ID, reaction_ID) pairs present in the covariance data.
+        List of (isotope_ID, reaction_ID) pairs present in the covariance data, sorted by isotope ID then reaction ID.
     iso_list : list
         List of isotopes present in the covariance data.
     reac_list : list
@@ -152,7 +155,8 @@ class NDCovariances:
         if not output_path.endswith(".xlsx"):
             if os.path.isdir(output_path):
                 output_path = os.path.join(
-                    output_path, os.path.basename(self.input_path) + ".xlsx"
+                    output_path,
+                    os.path.basename(self.input_path or "nd_covariances") + ".xlsx",
                 )
             else:
                 output_path = output_path + ".xlsx"
@@ -351,3 +355,108 @@ class NDCovariances:
         plt.close(fig)
 
         return fig
+
+
+class PosteriorNDCovariances(NDCovariances):
+    """
+    Posterior (adjusted) nuclear data covariances resulting from a GLLSM assimilation.
+
+    Usually obtained with ``Assimilation.post_cov_data``. It is an ``NDCovariances`` object
+    (``cov_dataf``, ``iso_reac_list``, ``write_xlsx``, ``write_txt``, ``plot_specific``, ...): it can
+    be given to ``calcul_uncertainty`` or ``calcul_Ck`` (with all their filtering options), and to
+    ``calcul_bias`` since it also carries the relative adjustment of the nuclear data ``delta_mu``.
+
+    The posterior covariances only cover the (isotope, reaction) pairs of the assimilation: the
+    other pairs of a case are ignored (warning), as for any covariance file.
+
+    Additional attributes
+    ----------------------
+    cov_mat : np.ndarray
+        Full posterior covariance matrix, aligned on ``assimilation_iso_reac_list``.
+    delta_mu : np.ndarray or None
+        Relative adjustment of the nuclear data (ND_post - ND_prior) / ND_prior, aligned on
+        ``assimilation_iso_reac_list``.
+    assimilation_iso_reac_list : list of tuples
+        (isotope ID, reaction ID) pairs of the assimilation, in the order of ``cov_mat`` and ``delta_mu``.
+    prior_cov_data : NDCovariances or None
+        Prior covariances used for the assimilation.
+
+    ``input_path`` is ``None`` and ``format`` is ``"posterior"``. The blocks of ``cov_dataf`` are
+    views on ``cov_mat`` (``ISO_H``/``REAC_H`` >= ``ISO_V``/``REAC_V`` in the list order, null blocks
+    are not stored).
+    """
+
+    def __init__(
+        self,
+        cov_mat,
+        iso_reac_list: list,
+        group_nb: int,
+        delta_mu=None,
+        e_bins=None,
+        prior_cov_data=None,
+        header: str = None,
+    ):
+        """
+        Initializes the PosteriorNDCovariances object.
+
+        Parameters
+        -----------
+        cov_mat : np.ndarray or scipy.sparse matrix
+            [Required] Posterior covariance matrix, aligned on ``iso_reac_list``.
+        iso_reac_list : list of tuples (int ISO, int REAC)
+            [Required] (isotope, reaction) pairs giving the order of the blocks of ``cov_mat``.
+        group_nb : int
+            [Required] Number of energy groups.
+        delta_mu : array-like, optional
+            Relative adjustment of the nuclear data, aligned on ``iso_reac_list`` (required by ``calcul_bias``).
+        e_bins : list, optional
+            Energy bins boundaries.
+        prior_cov_data : NDCovariances, optional
+            Prior covariances used for the assimilation.
+        header : str, optional
+            Header used by ``write_txt`` (two lines, the number of groups starting the second one).
+        """
+        cov_mat = (
+            cov_mat.toarray() if issparse(cov_mat) else np.asarray(cov_mat, dtype=float)
+        )
+        iso_reac_list = [(int(iso), int(reac)) for iso, reac in iso_reac_list]
+        group_nb = int(group_nb)
+        size = len(iso_reac_list) * group_nb
+        if cov_mat.shape != (size, size):
+            raise DimError(
+                f"The posterior covariance matrix {cov_mat.shape} is not consistent with the iso-reac list ({len(iso_reac_list)} pairs) and the number of groups ({group_nb})."
+            )
+        if delta_mu is not None:
+            delta_mu = np.asarray(delta_mu, dtype=float).ravel()
+            if len(delta_mu) != size:
+                raise DimError(
+                    f"The adjustment vector delta_mu ({len(delta_mu)}) is not consistent with the iso-reac list ({len(iso_reac_list)} pairs) and the number of groups ({group_nb})."
+                )
+
+        self.input_path = None
+        self.format = "posterior"
+        self.group_nb = group_nb
+        self.header = (
+            header
+            if header is not None
+            else f"CALINS posterior covariances (GLLSM assimilation)\n{group_nb: >12}\n"
+        )
+        self._e_bins = list(e_bins) if e_bins is not None else []
+        self.cov_mat = cov_mat
+        self.delta_mu = delta_mu
+        self.assimilation_iso_reac_list = iso_reac_list
+        self.prior_cov_data = prior_cov_data
+
+        rows = []
+        for i, (iso_v, reac_v) in enumerate(iso_reac_list):
+            for j in range(i, len(iso_reac_list)):
+                block = cov_mat[
+                    i * group_nb : (i + 1) * group_nb, j * group_nb : (j + 1) * group_nb
+                ]
+                if not block.any():
+                    continue
+                iso_h, reac_h = iso_reac_list[j]
+                rows.append((iso_h, reac_h, iso_v, reac_v, block))
+        self.cov_dataf = pd.DataFrame(
+            rows, columns=["ISO_H", "REAC_H", "ISO_V", "REAC_V", "COV"]
+        )

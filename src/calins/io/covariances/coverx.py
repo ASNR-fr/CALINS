@@ -1,12 +1,13 @@
 """SCALE COVERX covariance parsers (binary and text) and SCALE correlation text parser."""
 
 import os
+import re
 from math import ceil
 
 import numpy as np
 import pandas as pd
 
-from ..._logging import log_exec
+from ..._logging import log_exec, warn
 from ...constants import reac_trad
 from ...datatypes import CovarianceData
 from ...exceptions import EmptyParsingError, UserInputError
@@ -251,30 +252,56 @@ def format_scale_txt_to_dataframe(input_path: str):
         for e_bin in " ".join(lines_cov[2 : 2 + ceil((group_nb + 1) / 5)]).split()
     ]
 
+    # reaction ID -> isotopes, for the reactions not registered in reac_trad (ignored)
+    unregistered_reacs = {}
+
     for i, line in enumerate(lines_cov):
 
         line_split = line.split()
-        if i > 2 and len(line_split) == 5:
-            if (
-                line_split[1] != "1"
-                and line_split[3] != "1"
-                and line_split[1].upper() in reac_trad
-                and line_split[3].upper() in reac_trad
-            ):
-                dikt_cov["ISO_H"].append(int(line_split[0]))
-                dikt_cov["REAC_H"].append(int(line_split[1]))
-                dikt_cov["ISO_V"].append(int(line_split[2]))
-                dikt_cov["REAC_V"].append(int(line_split[3]))
+        # Block header: "ISO_H REAC_H ISO_V REAC_V 1" (integers, isotopes > 0)
+        if (
+            i > 2
+            and len(line_split) == 5
+            and all(re.fullmatch(r"-?\d+", value) for value in line_split)
+            and int(line_split[0]) > 0
+            and int(line_split[2]) > 0
+        ):
+            if line_split[1] == "1" or line_split[3] == "1":
+                continue
+            not_registered = [
+                (iso, reac)
+                for iso, reac in (line_split[0:2], line_split[2:4])
+                if reac not in reac_trad
+            ]
+            if not_registered:
+                for iso, reac in not_registered:
+                    unregistered_reacs.setdefault(reac, set()).add(iso)
+                continue
 
-                cov_val = []
-                j = 0
-                while len(cov_val) < group_nb * group_nb:
-                    cov_val.extend(float(val) for val in lines_cov[i + 1 + j].split())
-                    j += 1
+            dikt_cov["ISO_H"].append(int(line_split[0]))
+            dikt_cov["REAC_H"].append(int(line_split[1]))
+            dikt_cov["ISO_V"].append(int(line_split[2]))
+            dikt_cov["REAC_V"].append(int(line_split[3]))
 
-                dikt_cov["COV"].append(
-                    np.reshape(cov_val, (group_nb, group_nb)).tolist()
-                )
+            cov_val = []
+            j = 0
+            while len(cov_val) < group_nb * group_nb:
+                cov_val.extend(float(val) for val in lines_cov[i + 1 + j].split())
+                j += 1
+
+            dikt_cov["COV"].append(np.reshape(cov_val, (group_nb, group_nb)).tolist())
+
+    if unregistered_reacs:
+        details = "; ".join(
+            f"{reac} ({', '.join(sorted(isos, key=int))})"
+            for reac, isos in sorted(
+                unregistered_reacs.items(), key=lambda x: int(x[0])
+            )
+        )
+        warn(
+            f"The following reaction IDs of the file {input_path} are not registered in calins.reac_trad and their covariances are ignored: {details}. Register them with calins.register_reaction(reac_id, name) before reading the file to take them into account.",
+            bypass_verbose=True,
+        )
 
     cov_df = pd.DataFrame(dikt_cov)
 

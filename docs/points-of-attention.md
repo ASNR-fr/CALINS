@@ -17,7 +17,23 @@
 
 - **MCNP negative IDs**: SDF files from MCNP calculations can contain reactions with negative IDs:
   - CALINS associates reaction `-2` to reaction `101` if the `mcnp=True` flag is enabled when creating the Case object
-  - Other negative reactions trigger a warning
+  - Other negative reactions are not registered: they are ignored with a warning (see below)
+
+- **Unregistered reactions**: CALINS only reads the reactions listed in `cl.reac_trad` (ID → name, e.g. `cl.reac_trad["18"] == "FISSION"`). The profiles (SDF) or covariance blocks (COVERX text) of other reaction IDs are **not** read, and a warning lists the ignored IDs. Likewise, `get_common_iso_reac_list` (used by every calculation) warns when a case contains reaction IDs that are not registered. To take such a reaction into account, register it at the beginning of the script, **before** reading the files:
+
+  ```python
+  import calins as cl
+
+  cl.register_reaction(999, "MY_REAC")      # name stored in upper case
+  case = cl.Case(sdf_path="case.sdf")       # the profiles of reaction 999 are now read
+  unc = cl.calcul_uncertainty(case, cov_data, reac_list=["MY_REAC", "FISSION"])
+  ```
+
+  The registration only lasts for the current Python session. Registering an ID or a name that is already used for another reaction raises a `UserInputError`, unless `overwrite=True` is given. The COMAC and GENDF readers use their own format-specific reaction tables and are not affected.
+
+## Isotope-Reaction Order
+
+All the isotope-reaction lists built by CALINS (`get_common_iso_reac_list`, `make_sensi_vectors_and_cov_matrix`, `NDCovariances.iso_reac_list`, `Assimilation.iso_reac_list`, `Uncertainty.iso_reac_list`, ...) are **sorted** by isotope ID, then reaction ID, whatever the order of the cases or of the user filters. Sensitivity vectors and covariance matrices built by CALINS always follow the same list. If you build vectors yourself to use them with a matrix computed by CALINS (e.g. `Assimilation.cov_mat_post` or `Assimilation.delta_mu`), use `cl.align_sensi_vectors(cases, assim.iso_reac_list)` to get vectors in the same order.
 
 ## Migration from CALINS < 1.0
 

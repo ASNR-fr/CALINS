@@ -291,6 +291,13 @@ print(f"Chi-squared: {assimilation.prior_chi2} → {assimilation.post_chi2}")
 assimilation.export_appl_case_sensi_to_html(
   output_html_path='application_case_sensitivities.html'
 )
+
+# Posterior covariances as an NDCovariances-like object (PosteriorNDCovariances)
+post_cov = assimilation.post_cov_data
+other_case = cl.Case('path/to/other_case.sdf')
+print(f"Posterior uncertainty: {cl.calcul_uncertainty(other_case, post_cov).value} pcm")
+print(f"Posterior bias: {cl.calcul_bias(other_case, post_cov).value} pcm")
+post_cov.write_xlsx('posterior_covariances.xlsx')
 ```
 
 ## Sensitivity Analysis and Case Screening
@@ -394,7 +401,13 @@ cl.plot_sensitivity_heatmap(
 
 - **MCNP negative IDs**: SDF files from MCNP calculations can contain reactions with negative IDs:
   - CALINS associates reaction `-2` to reaction `101` if the `mcnp=True` flag is enabled when creating the Case object
-  - Other negative reactions trigger a warning
+  - Other negative reactions are not registered: they are ignored with a warning (see below)
+
+- **Unregistered reactions**: CALINS only reads the reactions listed in `cl.reac_trad`. The profiles (SDF) or covariance blocks (COVERX text) of other reaction IDs are not read, and a warning lists them. Register such a reaction at the beginning of the script, **before** reading the files, with `cl.register_reaction(999, "MY_REAC")` (valid for the current Python session; a conflicting ID or name raises a `UserInputError` unless `overwrite=True`).
+
+### Isotope-Reaction Order
+
+All the isotope-reaction lists built by CALINS (`get_common_iso_reac_list`, `NDCovariances.iso_reac_list`, `Assimilation.iso_reac_list`, ...) are **sorted** by isotope ID, then reaction ID, and the sensitivity vectors and covariance matrices always follow the same list. Use `cl.align_sensi_vectors(cases, iso_reac_list)` to build vectors on a given list (e.g. `Assimilation.iso_reac_list`).
 
 ### Sensitivity Profile Occurrences
 

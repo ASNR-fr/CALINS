@@ -59,11 +59,13 @@ print(f"Energy groups: {cov_data.group_nb}")
 print(f"Energy bins: {cov_data.e_bins}")
 print(f"Number of iso-reac pairs: {len(cov_data.iso_reac_list)}")
 
-# Display first few iso-reac pairs
+# Display first few iso-reac pairs (the list is sorted by isotope ID, then reaction ID)
 print("Iso-reac pairs present in covariance data:")
 for iso, reac in cov_data.iso_reac_list[:5]:
     print(f"  Isotope: {iso}, Reaction: {reac}")
 ```
+
+***Note***: with the COVERX text format, the blocks of reactions that are not registered in `cl.reac_trad` are skipped with a warning. Register them with `cl.register_reaction(reac_id, name)` before loading the file (see [Points of Attention](../points-of-attention.md#reaction-id-considerations)).
 
 
 ## Generate publication-level static plots

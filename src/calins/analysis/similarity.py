@@ -10,6 +10,7 @@ from .._logging import log_exec, warn
 from ..case import Case
 from ..constants import reac_trad
 from ..core.alignment import (
+    align_sensi_vectors,
     check_dimmensions,
     make_sensi_vectors,
     make_sensi_vectors_and_cov_matrix,
@@ -535,7 +536,9 @@ def calcul_Ck(
     case_2 : str, Path, or Case object
         The second case for which the Ck is calculated.
     cov_data : NDCovariances or Assimilation
-        The covariance data as NDCovariances object or Assimilation object.
+        The covariance data as NDCovariances object or Assimilation object (posterior covariances).
+        The posterior covariances of an assimilation can also be given as a PosteriorNDCovariances
+        object (``Assimilation.post_cov_data``), which accepts the filters below.
     return_iso_reac_list : bool, optional
         Flag to return the iso-reac list with the Ck value. Default is False.
     return_partial : bool, optional
@@ -616,14 +619,12 @@ def calcul_Ck(
             or exclude_iso != None
         ):
             warn(
-                "The list of iso-reac taking into account is fixed by the object Assimilation in argument. If you need to restrict the list of iso-reac, insert a NDCovariances object as argument 'cov_data'."
+                "The list of iso-reac taking into account is fixed by the object Assimilation in argument. If you need to restrict the list of iso-reac, insert a NDCovariances object (e.g. the posterior covariances 'Assimilation.post_cov_data') as argument 'cov_data'."
             )
 
         iso_reac_list = cov_data.iso_reac_list
 
-        [sensi_vec1, sensi_vec2], dump = make_sensi_vectors(
-            cases_list=cases, iso_reac_list=iso_reac_list
-        )
+        [sensi_vec1, sensi_vec2] = align_sensi_vectors(cases, iso_reac_list)
 
         cov_mat = getattr(cov_data, "cov_mat_post", None)
         if cov_mat is None:

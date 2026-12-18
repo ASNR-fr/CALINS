@@ -3,6 +3,7 @@
 import ast
 import os
 
+import numpy as np
 import pandas as pd
 
 from ...datatypes import CovarianceData
@@ -21,6 +22,13 @@ COV_SHEET = "COV"
 
 def write_covariances_xlsx(output_path, cov_dataf, e_bins):
     """Write the covariance blocks (sheet ``COV``) and the energy bins (sheet ``E_BINS``)."""
+    # numpy blocks are written as lists, to be re-readable by format_xlsx_to_dataframe
+    cov_dataf = cov_dataf.assign(
+        COV=[
+            value.tolist() if isinstance(value, np.ndarray) else value
+            for value in cov_dataf["COV"]
+        ]
+    )
     with pd.ExcelWriter(output_path) as writer:
         cov_dataf.to_excel(writer, sheet_name=COV_SHEET)
         pd.DataFrame({"E_BINS": list(e_bins)}).to_excel(writer, sheet_name=E_BINS_SHEET)

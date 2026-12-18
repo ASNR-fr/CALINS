@@ -14,6 +14,7 @@ __all__ = [
     "make_cov_matrix",
     "get_common_iso_reac_list",
     "make_sensi_vectors",
+    "align_sensi_vectors",
     "make_sensi_vectors_and_cov_matrix",
     "check_dimmensions",
     "check_correspondences",
@@ -34,7 +35,8 @@ def make_cov_matrix(cov_data, iso_reac_list: list):
     Returns
     -------
     tuple
-        (cov_matrix, iso_reac_list_present) - Covariance matrix and list of isotope-reaction pairs actually present
+        (cov_matrix, iso_reac_list_present) - Covariance matrix and list of isotope-reaction pairs actually present,
+        sorted by (isotope ID, reaction ID). The blocks of the matrix follow the order of this list.
     """
 
     if not isinstance(cov_data, NDCovariances):
@@ -111,7 +113,7 @@ def make_cov_matrix(cov_data, iso_reac_list: list):
     iso_reac_cov = set(zip(cov_dataf["ISO_H"].tolist(), cov_dataf["REAC_H"].tolist()))
     iso_reac_cov |= set(zip(cov_dataf["ISO_V"].tolist(), cov_dataf["REAC_V"].tolist()))
 
-    iso_reac_inter = list(set(iso_reac_cov) & set(iso_reac_list))
+    iso_reac_inter = sorted(set(iso_reac_cov) & set(iso_reac_list))
     if len(iso_reac_inter) == 0:
         raise EmptyParsingError(f"No iso-reac found for var-covar matrix construction\n\
         Iso-reac searched for the construction : {iso_reac_list}")
@@ -187,6 +189,20 @@ def get_common_iso_reac_list(
     exclude_reac: list = None,
     operation="union",
 ):
+    """Build the (isotope, reaction) list used to align sensitivity vectors and covariance matrices.
+
+    The list is the union (default), the intersection or the list of the first case of the
+    (isotope, reaction) pairs of the cases, filtered by the optional arguments. By default, every
+    reaction registered in ``reac_trad`` except TOTAL (1) is kept; the pairs whose reaction is not
+    registered are ignored with a warning (see ``register_reaction``).
+
+    Returns
+    -------
+    list of tuple
+        (isotope ID, reaction ID) pairs, **sorted** by isotope ID then reaction ID, whatever the
+        order of the cases or of the given ``iso_reac_list``. The vectors and matrices built by
+        CALINS follow the order of this list.
+    """
     default_reac_list = [int(x) for x in reac_trad.keys() if x != "1"]
 
     def to_iso_id(iso):
@@ -202,7 +218,8 @@ def get_common_iso_reac_list(
         return int(reac_trad_inv[str(reac).upper()])
 
     # Work on copies: the caller's lists must not be modified
-    if reac_list == None:
+    default_reacs = reac_list == None
+    if default_reacs:
         reac_list = default_reac_list
     else:
         reac_list = [to_reac_id(reac) for reac in reac_list]
@@ -236,17 +253,26 @@ def get_common_iso_reac_list(
 
     common_list = sorted(common_list)
 
+    if default_reacs:
+        unregistered = sorted(
+            {reac for _, reac in common_list if str(reac) not in reac_trad}
+        )
+        if unregistered:
+            warn(
+                f"The reactions {unregistered} present in the sensitivities of the cases are not registered in calins.reac_trad: they are ignored. Register them with calins.register_reaction(reac_id, name), or give them explicitly in 'reac_list'.",
+                bypass_verbose=True,
+            )
+
     common_list = [(iso, reac) for (iso, reac) in common_list if reac in reac_list]
 
     if iso_reac_list != None:
-        common_list = [
-            (iso, reac) for (iso, reac) in iso_reac_list if (iso, reac) in common_list
-        ]
+        common_set = set(common_list)
+        common_list = sorted({(iso, reac) for iso, reac in iso_reac_list} & common_set)
 
         no_contrib = [
             (iso, reac)
             for (iso, reac) in iso_reac_list
-            if (iso, reac) not in common_list
+            if (iso, reac) not in common_set
         ]
         no_contrib = [
             convert_iso_id_to_string(iso) + " " + str(reac) for iso, reac in no_contrib
@@ -285,9 +311,38 @@ def make_sensi_vectors(
     exclude_reac: list = None,
     operation="union",
 ):
+    """Build the sensitivity vectors of the cases on their common (isotope, reaction) list.
 
+    Returns
+    -------
+    tuple
+        (sensi_vecs, iso_reac_list) - one vector per case, aligned on ``iso_reac_list`` (sorted
+        by isotope ID then reaction ID, see ``get_common_iso_reac_list``).
+    """
     common_list = get_common_iso_reac_list(**locals())
 
+    return align_sensi_vectors(cases_list, common_list), common_list
+
+
+def align_sensi_vectors(cases_list: list, iso_reac_list: list):
+    """Build the sensitivity vectors of the cases on exactly the given (isotope, reaction) list.
+
+    The list is used as is (no filtering, no reordering), which allows aligning sensitivity
+    vectors on an existing covariance matrix or adjustment vector (e.g. those of an
+    ``Assimilation``). Zero sensitivities are inserted for the pairs absent from a case (warning).
+
+    Parameters
+    ----------
+    cases_list : list of Case
+        Cases whose sensitivity vectors are built (same number of energy groups).
+    iso_reac_list : list of tuple
+        (isotope ID, reaction ID) pairs giving the order of the blocks of the vectors.
+
+    Returns
+    -------
+    list of np.ndarray
+        One vector of size ``len(iso_reac_list) * group_nb`` per case.
+    """
     # Check dimensions :
     group_nb = None
     for case_i in cases_list:
@@ -299,20 +354,18 @@ def make_sensi_vectors(
                 f"The energy groups number of your sensitivities is not consistent between your case 1 {cases_list[0].casename} ({cases_list[0].group_nb} groups number), and your case 2 {case_i.casename} ({case_i.group_nb} groups number)"
             )
 
-    # ----- Construction of sensitivity vectors by following the iso-reac list 'common_list'
+    # ----- Construction of sensitivity vectors by following the iso-reac list
     sensi_vecs_output = []
-    found_element = False
     for sensi_case in cases_list:
         group_nb = sensi_case.group_nb
         sensi_col = sensi_case.sensitivities["SENSI"]
-        sensi_vec = np.zeros(len(common_list) * group_nb)
+        sensi_vec = np.zeros(len(iso_reac_list) * group_nb)
         iso_reac_notfound = []
 
-        for k, pair in enumerate(common_list):
+        for k, pair in enumerate(iso_reac_list):
             pos = sensi_case._row_position(*pair)
             if pos is not None:
                 sensi_vec[k * group_nb : (k + 1) * group_nb] = sensi_col.iat[pos]
-                found_element = True
             else:
                 iso_reac_notfound.append(pair)
 
@@ -327,13 +380,7 @@ def make_sensi_vectors(
 
         sensi_vecs_output.append(sensi_vec)
 
-    if not found_element and iso_reac_list != None:
-        raise EmptyParsingError(
-            f"No iso-reac from the given list has been found inside the sensitivities vectors \n\
-        Given list : {iso_reac_list}"
-        )
-
-    return (sensi_vecs_output, common_list)
+    return sensi_vecs_output
 
 
 def make_sensi_vectors_and_cov_matrix(
@@ -368,7 +415,8 @@ def make_sensi_vectors_and_cov_matrix(
     Returns
     -------
     tuple
-        (sensi_vecs, cov_mat, iso_reac_list)
+        (sensi_vecs, cov_mat, iso_reac_list) - the vectors and the blocks of the matrix follow
+        ``iso_reac_list`` (pairs present in the covariance data, sorted by isotope ID then reaction ID).
     """
 
     common_list = get_common_iso_reac_list(
@@ -385,11 +433,9 @@ def make_sensi_vectors_and_cov_matrix(
         cov_data=cov_data, iso_reac_list=common_list
     )
 
-    sensi_vecs_output, common_list = make_sensi_vectors(
-        cases_list=cases_list, iso_reac_list=iso_reac_list_present, operation=operation
-    )
+    sensi_vecs_output = align_sensi_vectors(cases_list, iso_reac_list_present)
 
-    return sensi_vecs_output, cov_mat, common_list
+    return sensi_vecs_output, cov_mat, iso_reac_list_present
 
 
 def check_dimmensions(casename, sensi_vec, cov_mat, iso_reac_list):

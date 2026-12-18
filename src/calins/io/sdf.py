@@ -127,8 +127,6 @@ def _read_resp_calc(lines_sensi):
             return None, None
     except (IndexError, ValueError):
         return None, None
-    if not (0 <= resp <= 2 and 0 <= sigma <= 2):
-        return None, None
     return resp, sigma
 
 
@@ -146,8 +144,6 @@ def _read_resp_expe(lines_sensi):
         else:
             return None, None
     except (IndexError, ValueError):
-        return None, None
-    if not (0 <= resp <= 2 and 0 <= sigma <= 2):
         return None, None
     return resp, sigma
 
@@ -434,7 +430,11 @@ def _check_occurrences_rule(occurrences_rule):
 
 _MCNP_REAC_EXCEPT = {-2: 101, -3: 2}
 _MCNP_ISO_SAB = {"h-ch2": 1001, "h-h2o": 1001}
-_PARSED_REAC_IDS = set(reac_trad.keys()) | {str(x) for x in _MCNP_REAC_EXCEPT}
+
+
+def _is_parsed_reac(reac_id: str):
+    """True if the reaction is registered in ``reac_trad`` (checked at each call, see ``register_reaction``)."""
+    return reac_id in reac_trad or reac_id in ("-2", "-3")
 
 
 def _parse_sensitivities(
@@ -463,6 +463,8 @@ def _parse_sensitivities(
     row_index = {}
 
     iso_reac_micro_region = []
+    # reaction ID -> isotopes, for the reactions not registered in reac_trad (ignored)
+    unregistered_reacs = {}
 
     mcnp_reac_except = _MCNP_REAC_EXCEPT
     mcnp_iso_sab = _MCNP_ISO_SAB
@@ -516,10 +518,15 @@ def _parse_sensitivities(
             pass_line = layout.block_length
             count_sensi_profiles += 1
 
-            if (
-                (formatting == "TSUNAMI-B" and lines_sensi[i + 1].split()[0] == "0")
-                or (formatting == "TSUNAMI-A" and line_split[-2] == "0")
-            ) and line_split[3] in _PARSED_REAC_IDS:
+            region_integrated = (
+                formatting == "TSUNAMI-B" and lines_sensi[i + 1].split()[0] == "0"
+            ) or (formatting == "TSUNAMI-A" and line_split[-2] == "0")
+            parsed_reac = _is_parsed_reac(line_split[3])
+
+            if region_integrated and not parsed_reac:
+                unregistered_reacs.setdefault(line_split[3], set()).add(line_split[0])
+
+            elif region_integrated:
 
                 # Let's read the block of sensitivities values in one go and then pass all the lines until the next block (with the help of pass_line)
                 sensi = _read_values(
@@ -625,7 +632,7 @@ def _parse_sensitivities(
                             f"The sensitivities for the isotope {line_split[0]} / {iso} and the reaction {line_split[1]} / {reac} are all zeros."
                         )
 
-            elif line_split[3] in _PARSED_REAC_IDS:
+            elif parsed_reac:
                 reac = int(line_split[3])
                 iso = int(line_split[2])
                 if mcnp:
@@ -642,6 +649,18 @@ def _parse_sensitivities(
             warn(
                 f"The isotope-reaction {iso_reac[0]} - {iso_reac[1]} has sensitivity data only for sub-regions of the case and not for the sum of all regions."
             )
+
+    if unregistered_reacs:
+        details = "; ".join(
+            f"{reac} ({', '.join(sorted(isos))})"
+            for reac, isos in sorted(
+                unregistered_reacs.items(), key=lambda x: int(x[0])
+            )
+        )
+        warn(
+            f"The following reaction IDs of the file {input_sdf_path} are not registered in calins.reac_trad and their sensitivities are ignored: {details}. Register them with calins.register_reaction(reac_id, name) before reading the file to take them into account.",
+            bypass_verbose=True,
+        )
 
     for i in range(len(dikt_sensi["STD_INTEGRAL"])):
         if isinstance(dikt_sensi["STD_INTEGRAL"][i], list):

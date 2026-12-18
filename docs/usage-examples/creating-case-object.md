@@ -30,3 +30,15 @@ print(f"Calculated k_eff: {my_case.resp_calc} ± {my_case.sigma_resp_calc}")
 if my_case.resp_expe:
     print(f"Experimental k_eff: {my_case.resp_expe} ± {my_case.sigma_resp_expe}")
 ```
+
+## Reactions that are not registered
+
+Only the reactions listed in `cl.reac_trad` are read from the *.sdf* file. The profiles of other reaction IDs are skipped, and a warning lists them. To read them, register the reaction **before** creating the `Case` objects (the registration lasts for the current Python session):
+
+```python
+print(cl.reac_trad)                        # registered reactions: {'2': 'ELASTIC', '18': 'FISSION', ...}
+
+cl.register_reaction(999, "MY_REAC")       # ID (ENDF MT number) and name (stored in upper case)
+my_case = cl.Case(sdf_path=sensi_file_path)
+print(my_case.iso_reac_list)               # now contains the pairs (iso, 999)
+```

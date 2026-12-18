@@ -15,8 +15,8 @@ from ..analysis.uncertainty import Uncertainty
 from ..case import Case
 from ..core.alignment import check_correspondences, make_sensi_vectors_and_cov_matrix
 from ..core.linalg import spd_factor, spd_solve
-from ..covariances import NDCovariances
-from ..exceptions import DimError, SensInputError, UserInputError
+from ..covariances import NDCovariances, PosteriorNDCovariances
+from ..exceptions import DimError, MissingDataError, SensInputError, UserInputError
 from ..plotting.figures import plot_integrals_per_iso_reac, plot_profiles_per_iso_reac
 from ..plotting.helpers import (
     align_trace_styles,
@@ -65,7 +65,17 @@ class Assimilation(USLMixin, AssimilationReportMixin):
     filtering_chi2_method : "delta" or "diagonal"
         Method for filtering chi2 values.
     iso_reac_list : list of tuples if ints
-        List of isotope-reaction pairs (iso_ID, reac_ID) to consider for assimilation.
+        List of isotope-reaction pairs (iso_ID, reac_ID) to consider for assimilation, sorted by isotope ID then reaction ID.
+        The vectors and matrices below follow this order.
+    cov_mat : scipy.sparse.csr_matrix
+        Prior covariance matrix, aligned on iso_reac_list.
+    cov_mat_post : matrix
+        Posterior covariance matrix, aligned on iso_reac_list (after GLLSM).
+    delta_mu : np.ndarray
+        Relative adjustment of the nuclear data (ND_post - ND_prior) / ND_prior, aligned on iso_reac_list (after GLLSM).
+    post_cov_data : PosteriorNDCovariances
+        Posterior covariances (and delta_mu) as an NDCovariances object, built at the first access (after GLLSM).
+        Can be given to calcul_uncertainty, calcul_Ck and calcul_bias, or exported with write_xlsx / write_txt.
     reac_list : list of int or str, optional
         List of reactions considered for assimilation.
     iso_list : list of int or str, optional
@@ -179,7 +189,7 @@ class Assimilation(USLMixin, AssimilationReportMixin):
         expe_correlations : numpy.ndarray or list of lists, optional
             Symmetric correlation matrix (N x N) between benchmark experimental responses.
             Must follow the same ordering as benchmarks_list.
-            Values must be between 0 and 1 (inclusive). Diagonal is ignored (overwritten to 1).
+            Values must be between -1 and 1 (inclusive). Diagonal is ignored (overwritten to 1).
         MOS : float, optional
             Margin of Subcriticality (default 0.05). Used in USL calculations: USL = 1 - CM - MOS.
         gllsm : bool, optional
@@ -270,11 +280,11 @@ class Assimilation(USLMixin, AssimilationReportMixin):
                 raise UserInputError("expe_correlations must be a symmetric matrix")
             # Values in [0, 1] check (off-diagonal)
             off_diag_mask = ~np.eye(n_bench, dtype=bool)
-            if np.any(expe_correlations[off_diag_mask] < 0) or np.any(
+            if np.any(expe_correlations[off_diag_mask] < -1) or np.any(
                 expe_correlations[off_diag_mask] > 1
             ):
                 raise UserInputError(
-                    "expe_correlations off-diagonal values must be between 0 and 1"
+                    "expe_correlations off-diagonal values must be between -1 and 1"
                 )
         self.expe_correlations = expe_correlations
 
@@ -400,6 +410,29 @@ class Assimilation(USLMixin, AssimilationReportMixin):
             isotopes_to_detail=self.isotopes_to_detail,
         )
         return self
+
+    @property
+    def post_cov_data(self):
+        """Posterior covariances of the assimilation as a PosteriorNDCovariances object.
+
+        Built at the first access from ``cov_mat_post`` and ``delta_mu`` (aligned on
+        ``iso_reac_list``). It can be given to ``calcul_uncertainty``, ``calcul_Ck`` and
+        ``calcul_bias`` like any NDCovariances object.
+        """
+        if getattr(self, "cov_mat_post", None) is None:
+            raise MissingDataError(
+                "The posterior covariances are only available once the GLLSM assimilation has been computed (gllsm=True, run())."
+            )
+        if getattr(self, "_post_cov_data", None) is None:
+            self._post_cov_data = PosteriorNDCovariances(
+                cov_mat=self.cov_mat_post,
+                iso_reac_list=self.iso_reac_list,
+                group_nb=self.group_nb,
+                delta_mu=self.delta_mu,
+                e_bins=self.cov_data.e_bins,
+                prior_cov_data=self.cov_data,
+            )
+        return self._post_cov_data
 
     def make_sensimat_covmat_casevec_expemat_and_deltaCE(
         self,

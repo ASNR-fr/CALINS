@@ -314,3 +314,210 @@ def test_post_chi2_finite_and_below_prior(cov_txt, bench_variants):
     )
     assert np.isfinite(assim.post_chi2)
     assert assim.post_chi2 <= assim.prior_chi2
+
+
+# --------------------------------------------------------------------------- iso-reac order
+
+
+def _sensi_vector(case, iso_reac_list):
+    """Reference sensitivity vector built pair by pair from the case DataFrame."""
+    vec = []
+    for iso, reac in iso_reac_list:
+        rows = case.sensitivities[
+            (case.sensitivities["ISO"] == iso) & (case.sensitivities["REAC"] == reac)
+        ]
+        vec += list(rows["SENSI"].iloc[0]) if len(rows) else [0.0] * case.group_nb
+    return np.array(vec)
+
+
+def test_common_iso_reac_list_is_sorted(case_1, case_2):
+    given = [(20000, 2), (10000, 4), (10000, 2)]
+    common = cl.get_common_iso_reac_list([case_2, case_1], iso_reac_list=given)
+    assert common == sorted(given)
+    assert cl.get_common_iso_reac_list([case_2, case_1]) == sorted(
+        set(case_1.iso_reac_list) | set(case_2.iso_reac_list)
+    )
+
+
+def test_vectors_and_cov_matrix_follow_the_sorted_list(case_1, case_2, cov_txt):
+    vecs, cov_mat, iso_reac_list = cl.make_sensi_vectors_and_cov_matrix(
+        [case_2, case_1], cov_txt, iso_reac_list=[(20000, 2), (10000, 4), (10000, 2)]
+    )
+    assert iso_reac_list == sorted(iso_reac_list)
+    for case, vec in zip([case_2, case_1], vecs):
+        assert vec == pytest.approx(_sensi_vector(case, iso_reac_list))
+    g = cov_txt.group_nb
+    for i, pair_v in enumerate(iso_reac_list):
+        for j, pair_h in enumerate(iso_reac_list):
+            block = cov_txt.get_covariance_block(pair_h, pair_v)
+            expected = np.zeros((g, g)) if block is None else block
+            assert cov_mat[i * g : (i + 1) * g, j * g : (j + 1) * g].toarray() == (
+                pytest.approx(expected)
+            )
+
+
+def test_align_sensi_vectors_keeps_the_given_list(case_1):
+    pairs = [(20000, 2), (99000, 2), (10000, 2)]
+    [vec] = cl.align_sensi_vectors([case_1], pairs)
+    assert vec == pytest.approx(_sensi_vector(case_1, pairs))
+
+
+# --------------------------------------------------------------------------- reactions
+
+
+@pytest.fixture
+def restore_reactions():
+    saved, saved_inv = dict(cl.reac_trad), dict(cl.reac_trad_inv)
+    yield
+    cl.reac_trad.clear()
+    cl.reac_trad.update(saved)
+    cl.reac_trad_inv.clear()
+    cl.reac_trad_inv.update(saved_inv)
+
+
+def _record_warnings(monkeypatch, module):
+    messages = []
+    monkeypatch.setattr(module, "warn", lambda msg, **kwargs: messages.append(msg))
+    return messages
+
+
+def test_unregistered_reaction_is_reported_then_registered(
+    tmp_path, monkeypatch, restore_reactions
+):
+    import calins.core.alignment
+    import calins.io.sdf
+
+    with open(input_path("sensi_proper_2.sdf")) as f:
+        lines = f.readlines()
+    lines[6] = "iso-1        reac-x            10000    999\n"
+    path = tmp_path / "reac_999.sdf"
+    path.write_text("".join(lines))
+
+    sdf_warnings = _record_warnings(monkeypatch, calins.io.sdf)
+    df = cl.format_sensi_to_dataframe(str(path))
+    assert 999 not in df["REAC"].tolist()
+    assert any("999" in msg and "register_reaction" in msg for msg in sdf_warnings)
+
+    cl.register_reaction(999, "n,test")
+    assert cl.reac_trad["999"] == "N,TEST"
+    assert cl.reac_trad_inv["N,TEST"] == "999"
+    case = cl.Case(sdf_path=str(path))
+    assert (10000, 999) in case.iso_reac_list
+    assert (10000, 999) in cl.get_common_iso_reac_list([case])
+    assert cl.get_common_iso_reac_list([case], reac_list=["N,TEST"]) == [(10000, 999)]
+
+    # Ignored with a warning (not silently) once the reaction is no longer registered
+    del cl.reac_trad_inv[cl.reac_trad.pop("999")]
+    alignment_warnings = _record_warnings(monkeypatch, calins.core.alignment)
+    assert (10000, 999) not in cl.get_common_iso_reac_list([case])
+    assert any("999" in msg for msg in alignment_warnings)
+
+
+def test_register_reaction_conflicts(restore_reactions):
+    with pytest.raises(cl.UserInputError):
+        cl.register_reaction(18, "MY_FISSION")
+    with pytest.raises(cl.UserInputError):
+        cl.register_reaction(998, "fission")
+    with pytest.raises(cl.UserInputError):
+        cl.register_reaction("998", "N,X")
+    cl.register_reaction(18, "FISSION")  # same registration: no error
+    cl.register_reaction(18, "MY_FISSION", overwrite=True)
+    assert cl.reac_trad["18"] == "MY_FISSION"
+    assert "FISSION" not in cl.reac_trad_inv
+
+
+def test_unregistered_reaction_in_coverx_text_is_reported(
+    tmp_path, monkeypatch, restore_reactions
+):
+    import calins.io.covariances.coverx
+
+    text = open(input_path("cov_proper_1.txt")).read()
+    text = text.replace(
+        "     10000           4     10000           4           1",
+        "     10000         999     10000         999           1",
+    )
+    path = tmp_path / "cov_999.txt"
+    path.write_text(text)
+
+    messages = _record_warnings(monkeypatch, calins.io.covariances.coverx)
+    cov = cl.NDCovariances(str(path), format="coverx_text")
+    assert (10000, 999) not in cov.iso_reac_list
+    assert any("999" in msg for msg in messages)
+
+    cl.register_reaction(999, "N,TEST")
+    cov = cl.NDCovariances(str(path), format="coverx_text")
+    assert (10000, 999) in cov.iso_reac_list
+
+
+# --------------------------------------------------------------------------- posterior covariances
+
+
+def test_posterior_covariances_object(assim_3_bench):
+    post = assim_3_bench.post_cov_data
+    assert post is assim_3_bench.post_cov_data
+    assert isinstance(post, cl.NDCovariances)
+    assert post.iso_reac_list == sorted(post.iso_reac_list)
+    assert post.assimilation_iso_reac_list == assim_3_bench.iso_reac_list
+    assert post.delta_mu == pytest.approx(assim_3_bench.delta_mu)
+
+    g = post.group_nb
+    for i, pair_v in enumerate(post.assimilation_iso_reac_list):
+        for j, pair_h in enumerate(post.assimilation_iso_reac_list):
+            block = post.get_covariance_block(pair_h, pair_v)
+            expected = post.cov_mat[i * g : (i + 1) * g, j * g : (j + 1) * g]
+            if block is None:
+                assert not expected.any()
+            else:
+                assert block == pytest.approx(expected)
+
+
+def test_posterior_covariances_in_calculations(case_1, case_2, assim_3_bench):
+    post = assim_3_bench.post_cov_data
+
+    unc = cl.calcul_uncertainty(case_1, post)
+    assert unc.value == pytest.approx(assim_3_bench.post_uncertainty.value)
+    assert unc.value == pytest.approx(
+        cl.calcul_uncertainty(case_1, assim_3_bench).value
+    )
+
+    bias = cl.calcul_bias(case_1, post)
+    assert bias.value == pytest.approx(assim_3_bench.bias.value)
+    assert cl.calcul_bias(case_1, assim_3_bench).value == pytest.approx(bias.value)
+
+    assert cl.calcul_Ck(case_1, case_2, post) == pytest.approx(
+        cl.calcul_Ck(case_1, case_2, assim_3_bench)
+    )
+
+
+def test_calcul_bias_is_aligned_on_delta_mu(case_2, assim_3_bench):
+    # case_2 does not necessarily have every pair of the assimilation
+    expected = (
+        -_sensi_vector(case_2, assim_3_bench.iso_reac_list) @ assim_3_bench.delta_mu
+    ) * (1e5 * case_2.resp_calc)
+    assert cl.calcul_bias(case_2, assim_3_bench).value == pytest.approx(expected)
+    assert cl.calcul_bias(case_2, assim_3_bench.post_cov_data).value == (
+        pytest.approx(expected)
+    )
+
+
+def test_posterior_covariances_xlsx_round_trip(case_1, assim_3_bench, tmp_path):
+    post = assim_3_bench.post_cov_data
+    post.write_xlsx(str(tmp_path))
+    reread = cl.NDCovariances(str(tmp_path / "nd_covariances.xlsx"), format="xlsx")
+    assert reread.iso_reac_list == post.iso_reac_list
+    assert cl.calcul_uncertainty(case_1, reread).value == pytest.approx(
+        assim_3_bench.post_uncertainty.value
+    )
+
+
+def test_posterior_covariances_require_gllsm(cov_txt):
+    assim = cl.Assimilation(
+        benchmarks_list=[input_path("sensi_proper_2.sdf")],
+        appl_case=input_path("sensi_proper_1.sdf"),
+        cov_data=cov_txt,
+        auto_run=False,
+    )
+    with pytest.raises(cl.MissingDataError):
+        _ = assim.post_cov_data
+    with pytest.raises(cl.MissingDataError):
+        cl.calcul_bias(input_path("sensi_proper_1.sdf"), assim)

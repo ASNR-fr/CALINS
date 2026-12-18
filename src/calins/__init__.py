@@ -36,8 +36,9 @@ from .analysis.uncertainty import Uncertainty, calcul_uncertainty
 from .assimilation import Assimilation
 from .case import Case
 from .config import config
-from .constants import iso_z, iso_z_inv, reac_trad, reac_trad_inv
+from .constants import iso_z, iso_z_inv, reac_trad, reac_trad_inv, register_reaction
 from .core.alignment import (
+    align_sensi_vectors,
     check_correspondences,
     check_dimmensions,
     get_common_iso_reac_list,
@@ -50,7 +51,7 @@ from .core.nuclides import (
     convert_iso_string_to_id,
     normalize_iso_reac,
 )
-from .covariances import NDCovariances
+from .covariances import NDCovariances, PosteriorNDCovariances
 from .datatypes import CovarianceData, SensitivityData, SimilarityResult, USLResult
 from .exceptions import (
     CalinsError,
@@ -78,6 +79,7 @@ __all__ = [
     # constants
     "reac_trad",
     "reac_trad_inv",
+    "register_reaction",
     "iso_z",
     "iso_z_inv",
     # exceptions
@@ -95,6 +97,7 @@ __all__ = [
     # classes
     "Case",
     "NDCovariances",
+    "PosteriorNDCovariances",
     "Assimilation",
     "Uncertainty",
     "Bias",
@@ -117,6 +120,7 @@ __all__ = [
     "make_cov_matrix",
     "get_common_iso_reac_list",
     "make_sensi_vectors",
+    "align_sensi_vectors",
     "make_sensi_vectors_and_cov_matrix",
     "check_dimmensions",
     "check_correspondences",

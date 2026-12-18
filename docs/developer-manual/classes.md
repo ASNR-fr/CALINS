@@ -6,6 +6,7 @@ The classes formerly gathered in *classes.py* are now defined in their own modul
 | :-- | :-- |
 | *Case* | `calins.case` |
 | *NDCovariances* | `calins.covariances` |
+| *PosteriorNDCovariances* | `calins.covariances` |
 | *Uncertainty* | `calins.analysis.uncertainty` |
 | *Bias* | `calins.analysis.bias` |
 | *Assimilation* | `calins.assimilation.gllsm` (USL methods in `calins.assimilation.usl`) |
@@ -37,11 +38,24 @@ The available attributes are:
 - *NDCovariances.e_bins*: energy group boundaries;
 - *NDCovariances.group_nb*: number of energy groups;
 - *NDCovariances.header*: original file header (if available);
-- *NDCovariances.iso_reac_list*: list of (isotope, reaction) pairs present in the covariance data, automatically extracted.
+- *NDCovariances.iso_reac_list*: list of (isotope, reaction) pairs present in the covariance data, automatically extracted and sorted by (isotope ID, reaction ID).
 
 The object supports automatic format detection (using `format='auto'`) and provides `write_xlsx()` and `write_txt()` methods for exporting covariance data to Excel or COVERX text format, enabling full round-trip export/import cycles.
 
+Reactions whose ID is not registered in `calins.reac_trad` are skipped by the SDF and COVERX text readers, with a warning listing them; they can be registered with `calins.register_reaction(reac_id, name)` before reading the files (see [Points of Attention](../points-of-attention.md#reaction-id-considerations)).
+
 For detailed usage examples, see the [Loading Covariance Data](../usage-examples/loading-covariance-data.md) guide.
+
+## PosteriorNDCovariances
+The *PosteriorNDCovariances* object is a subclass of *NDCovariances* holding the **posterior** covariances computed by a GLLSM assimilation, $Cov^{post} = Cov - \Delta Cov_{assim}$. It is obtained with the *Assimilation.post_cov_data* property (built on first access and cached) and can be used anywhere an *NDCovariances* object is accepted: `calcul_uncertainty(...)`, `calcul_Ck(...)`, `make_sensi_vectors_and_cov_matrix(...)`, `write_xlsx()`, `write_txt()`, ... (including with the `reac_list`, `iso_list` and `iso_reac_list` filters).
+
+In addition to the *NDCovariances* attributes (*format* is `'posterior'` and *input_path* is `None`), it stores:
+- *PosteriorNDCovariances.cov_mat*: dense posterior covariance matrix (Numpy array), built on *assimilation_iso_reac_list*;
+- *PosteriorNDCovariances.assimilation_iso_reac_list*: sorted (isotope, reaction) list used by the assimilation to build *cov_mat* and *delta_mu*;
+- *PosteriorNDCovariances.delta_mu*: relative nuclear data variation vector $\Delta\mu_{XS}$ computed by the assimilation (on *assimilation_iso_reac_list*);
+- *PosteriorNDCovariances.prior_cov_data*: prior *NDCovariances* object used for the assimilation.
+
+The posterior covariances are only defined for the isotope-reaction pairs taken into account by the assimilation. The *cov_dataf* blocks are views of *cov_mat* (no copy), and blocks that are entirely zero are not stored. The object can also be built directly with `PosteriorNDCovariances(cov_mat, iso_reac_list, group_nb, delta_mu=None, e_bins=None, prior_cov_data=None)`.
 
 ## Uncertainty
 The *Uncertainty* object allows calculating an (absolute) uncertainty using the Sandwich formula and storing several properties related to this calculation. This object takes as input a sensitivity vector and a covariance matrix, already built as Numpy arrays, as well as the number of energy groups and the isotope-reaction list describing the construction of the vector and matrix. The available attributes are:
@@ -49,7 +63,7 @@ The *Uncertainty* object allows calculating an (absolute) uncertainty using the 
 - *Uncertainty.value*: calculated absolute uncertainty, in pcm;
 - *Uncertainty.group_nb*: number of energy groups in the used mesh;
 - *Uncertainty.e_bins*: energy group boundaries of the used mesh;
-- *Uncertainty.iso_reac_list*: full isotope-reaction list, in the order of construction of the vector and matrix, given as isotope and reaction ID numbers;
+- *Uncertainty.iso_reac_list*: full isotope-reaction list, in the order of construction of the vector and matrix (sorted by isotope ID, then reaction ID), given as isotope and reaction ID numbers;
 - *Uncertainty.decomposition*: contribution to the relative uncertainty (%) squared, for each isotope-reaction pair, in the form of a DataFrame. This decomposition corresponds to the linear combination step in the final stage of the Sandwich formula squared calculation \((X \cdot S_{\text{cas}})\) as described below (taking covariances into account):
 
 $$(\sigma_{\text{resp}}^{\text{ND}})^2 = S_{\text{cas}} \cdot Cov \cdot S_{\text{cas}}^t = X \cdot S_{\text{cas}}^t$$
@@ -90,7 +104,7 @@ The *Bias* object is similar to the *Uncertainty* object. It allows computing th
 - *Bias.value*: calculated absolute bias, in pcm;
 - *Bias.group_nb*: number of energy groups in the used mesh;
 - *Bias.e_bins*: energy group boundaries of the used mesh;
-- *Bias.iso_reac_list*: full isotope-reaction list, in the order of vector construction, given as isotope and reaction ID numbers;
+- *Bias.iso_reac_list*: full isotope-reaction list, in the order of vector construction (sorted by isotope ID, then reaction ID), given as isotope and reaction ID numbers;
 - *Bias.decomposition*: contribution to the relative bias (%) for each isotope-reaction pair (as a DataFrame), described below:
 
 $$
@@ -113,7 +127,7 @@ $$
 
 \( S_{\text{cas}}^i \) is the sensitivity sub-vector for isotope-reaction pair *i*.
 
-Finally, the *Bias* object is only invoked as a property of the *Assimilation* object.
+Finally, the *Bias* object is invoked as a property of the *Assimilation* object (*Assimilation.bias*, for the application case) and by the *calcul_bias(appl_case, assimilation)* function, which computes the posterior bias of any case from an *Assimilation* object or a *PosteriorNDCovariances* object (both carry $\Delta\mu_{XS}$). The sensitivity vector of the case is built on the isotope-reaction list of the assimilation (pairs absent from the case are set to zero).
 
 ---
 
@@ -129,7 +143,7 @@ By default (*auto_run=True*), the whole computation is done by the constructor. 
 
 Initialization of an *Assimilation* object consists of several main steps:
 1. Formatting sensitivity data (benchmarks and application case) into a DataFrame;
-2. Constructing the benchmark sensitivity matrix, the application case sensitivity vector, and the covariance matrix, following the same isotope-reaction order;
+2. Constructing the benchmark sensitivity matrix, the application case sensitivity vector, and the covariance matrix, following the same isotope-reaction order (*Assimilation.iso_reac_list*, sorted by isotope ID, then reaction ID);
 3. Constructing the benchmark response uncertainty matrix and the benchmark C/E vector, following the same benchmark case order;
 4. *self.check_dimensions()* & *check_correspondences()*: verifying consistency of all vector/matrix dimensions and generating warnings for high sensitivities lacking variance-covariance data;
 5. *self.calcul_prior_uncertainty()*: calculation and creation of an *Uncertainty* object;
@@ -138,6 +152,12 @@ Initialization of an *Assimilation* object consists of several main steps:
 8. If *gllsm=True*, calculation and creation of the bias and posterior *Uncertainty* objects, with *self.calcul_bias()* and *self.calcul_post_uncertainty()*;
 9. If *gllsm=True*, *self.calcul_USL_gllsm()*: computation of the GLLSM-based Upper Safety Limit;
 10. If *validation_methods=True*, computation of *self.calcul_USL_parametric()*, *self.calcul_USL_nonparametric()*, *self.calcul_USL_whisper()*, and *self.calcul_USL_trending()*.
+
+The main GLLSM results are stored as:
+- *Assimilation.iso_reac_list*: sorted isotope-reaction list used to build all vectors and matrices;
+- *Assimilation.cov_mat*: prior covariance matrix (sparse), *Assimilation.cov_mat_delta*: $\Delta Cov_{assim}$ and *Assimilation.cov_mat_post*: posterior covariance matrix $Cov - \Delta Cov_{assim}$;
+- *Assimilation.delta_mu*: relative nuclear data variation vector $\Delta\mu_{XS}$;
+- *Assimilation.post_cov_data*: posterior covariances as a *PosteriorNDCovariances* object (see above), to reuse them for other cases or export them. Accessing it raises a *MissingDataError* if the GLLSM was not computed (*gllsm=False* or *auto_run=False* without *run()*).
 
 The *Assimilation* object exposes two HTML exports:
 - *Assimilation.export_appl_case_sensi_to_html()* exports an interactive sensitivity report for the application case only;

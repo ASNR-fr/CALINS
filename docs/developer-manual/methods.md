@@ -6,7 +6,7 @@ The functions formerly gathered in *methods.py* are split into the following mod
 | :-- | :-- |
 | `calins.io.sdf` | reading/condensing of *.sdf* sensitivity files (`format_sensi_to_dataframe`, `condense_sdf`, ...) |
 | `calins.io.covariances` | covariance readers (`read_covariances`, `detect_format`) and one sub-module per format: `coverx`, `comac`, `gendf`, `xlsx` |
-| `calins.core.alignment` | construction of the aligned vectors and matrices (`make_sensi_vectors`, `make_cov_matrix`, ...) |
+| `calins.core.alignment` | construction of the aligned vectors and matrices (`get_common_iso_reac_list`, `make_sensi_vectors`, `align_sensi_vectors`, `make_cov_matrix`, `make_sensi_vectors_and_cov_matrix`) |
 | `calins.core.linalg` | Cholesky factorization and solves of symmetric positive-definite matrices |
 | `calins.core.nuclides` | isotope/reaction identifiers conversions |
 | `calins.analysis.similarity` | similarity indices (`calcul_E`, `calcul_SSR`, `calcul_G_CEA`, `calcul_G`, `calcul_Ck`) |
@@ -43,6 +43,8 @@ Where:
 - $S^{i, r}$: python list [. , . , ..] including the response's relative multi-group sensitivities to isotope i reaction r, in decreasing energy order;
 
 ***Note***: all isotopes and reactions encountered are stored in this dataframe, including the TOTAL reaction - ID: 1. However, a filter on the TOTAL reaction is applied when the sensitivity *numpy* vectors are being constructed.
+
+***Note***: only the reactions registered in the *reac_trad* dictionary (`calins.constants`) are read. The profiles of unregistered reactions are skipped, and a single warning lists the ignored reaction IDs (and isotopes) at the end of the reading. The same rule applies to the COVERX text reader. A new reaction can be registered for the current session with `calins.register_reaction(reac_id, name)`, **before** reading the files; it updates *reac_trad* and *reac_trad_inv* in place (see [Points of Attention](../points-of-attention.md#reaction-id-considerations)).
 
 Covariance matrix DataFrames are built as follows:
 
@@ -84,6 +86,10 @@ To ensure that the alignment rule is respected between several sensitivity vecto
 
 This list is first built as either the intersection or the union of the isotope–reaction lists specific to each sensitivity vector involved (depending on the subsequent operations to be performed—by default the "union" option is applied, via the function get_common_iso_reac_list). If a covariance matrix is also involved, the isotope–reaction list is then reduced to its intersection with the isotope–reaction pairs present in the variance–covariance matrix data (this operation is performed in the function make_cov_matrix).
 
+The isotope–reaction lists returned by *get_common_iso_reac_list*, *make_cov_matrix* and *make_sensi_vectors_and_cov_matrix* (as well as *NDCovariances.iso_reac_list*) are always **sorted** by isotope ID, then reaction ID, whatever the order of the cases or of the user filters (*iso_reac_list*, *iso_list*, *reac_list*). The sensitivity vectors and the covariance matrix are built from this same sorted list, so their blocks are always aligned. When the list is fixed in advance (e.g. *Assimilation.iso_reac_list*, which defines the order of $\Delta\mu_{XS}$ and of the posterior covariance matrix), *align_sensi_vectors(cases_list, iso_reac_list)* builds the sensitivity vectors on exactly this list, without filtering nor reordering (missing pairs are set to zero, with a warning). This function is used by *calcul_bias*, and by *calcul_uncertainty* / *calcul_Ck* when an *Assimilation* object is given as covariance data.
+
+With the default reaction filter (*reac_list=None*), *get_common_iso_reac_list* keeps the reactions registered in *reac_trad* (except TOTAL); if the cases contain other reaction IDs, they are excluded with a warning. To keep them, register them with `calins.register_reaction(...)` or list them explicitly in *reac_list*.
+
 WARNING: If non-conventional isotopes such as "h-poly" (ID=1901) appear in the isotope–reaction list derived from sensitivity vectors but not in the variance–covariance DataFrame, the DataFrame is enriched so as to include variance–covariance data for this isotope, provided its base isotope (here h-1, ID=1001) is already present in the DataFrame. The data used for this non-conventional isotope are copied from those of the base isotope. The current method for detecting non-conventional isotopes is to check whether the hundreds digit of their ID is greater than or equal to 3 (example: h-poly / 1901 → 9 ≥ 3), according to our observations.
 The same principle is applied for isotopes with a "natural" form (ID=xx000) in the variance–covariance data. If an isotope from sensitivity vectors is absent from the covariance DataFrame, the code checks whether data for its natural form are present. If so, the DataFrame is enriched with a copy of these data, associated with the originally missing isotope (and its reactions).
 
@@ -115,6 +121,8 @@ One function exists per similarity index. Implemented indices are:
 These functions take as input at least two sensitivity vectors and a covariance matrix for C<sub>k</sub> calculations. Sensitivity data can either be a SDF-file path, or *Case* object (presented below), but not preconstructed *numpy* vectors.
 
 A third function allows uncertainty calculation, with a sensitivity case and covariances matrix as input. Sensitivity data can either be a SDF-file path, or *Case* object (presented below), but not preconstructed *numpy* vectors. This function returns an *Uncertainty* object (described in chapter ***classes***).
+
+The covariance data of *calcul_uncertainty* and *calcul_Ck* can be an *NDCovariances* object, a *PosteriorNDCovariances* object (posterior covariances of an assimilation, `assim.post_cov_data`) or an *Assimilation* object (its posterior covariance matrix is then used on *Assimilation.iso_reac_list*, without filters). *calcul_bias(appl_case, assimilation)* computes the posterior bias of a case from an *Assimilation* or *PosteriorNDCovariances* object and returns a *Bias* object.
 
 ## Utility functions
 The *methods* module also contains various utility functions :

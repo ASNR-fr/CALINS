@@ -100,6 +100,33 @@ result = usl_parametric(k_tilde, sigma, MOS=0.05)
 print(result["USL"])
 ```
 
+## Reusing the posterior covariances
+
+The posterior covariances of the assimilation are available as a `PosteriorNDCovariances` object (a subclass of `NDCovariances`), with `assimilation.post_cov_data`. They can be used like any covariance data, e.g. to compute the posterior uncertainty, similarity or bias of another case, or exported:
+
+```python
+post_cov = assimilation.post_cov_data          # PosteriorNDCovariances
+print(post_cov.iso_reac_list)                  # sorted (isotope, reaction) pairs of the assimilation
+
+other_case = cl.Case('path/to/other_case.sdf')
+
+# Posterior uncertainty of another case (filters are available as with NDCovariances)
+post_unc = cl.calcul_uncertainty(other_case, post_cov, reac_list=['FISSION', 'NUBAR'])
+print(f"Posterior uncertainty: {post_unc.value} pcm")
+
+# Posterior similarity
+ck_post = cl.calcul_Ck(appl_case, other_case, post_cov)
+
+# Posterior bias of another case (an Assimilation object is also accepted)
+bias = cl.calcul_bias(other_case, post_cov)
+print(f"Posterior bias: {bias.value} pcm")
+
+# Export (the Excel file can be read again with cl.NDCovariances(path, format='xlsx'))
+post_cov.write_xlsx('posterior_covariances.xlsx')
+```
+
+The posterior covariances (and $\Delta\mu_{XS}$, `post_cov.delta_mu`) only exist for the isotope-reaction pairs taken into account in the assimilation (`assimilation.iso_reac_list`). Accessing `post_cov_data` raises a `MissingDataError` if the GLLSM was not computed (`gllsm=False`, or `auto_run=False` without `run()`).
+
 ## Accounting for experimental correlations
 
 When benchmarks share common experimental biases (e.g. same fission chamber, same facility), their experimental uncertainties are correlated. Use `expe_correlations` to pass a symmetric correlation matrix:

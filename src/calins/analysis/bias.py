@@ -8,9 +8,10 @@ import pandas as pd
 from .._logging import log_exec
 from ..case import Case
 from ..constants import reac_trad
-from ..core.alignment import check_correspondences, make_sensi_vectors
+from ..core.alignment import align_sensi_vectors, check_correspondences
 from ..core.nuclides import convert_iso_id_to_string
-from ..exceptions import UserInputError
+from ..covariances import PosteriorNDCovariances
+from ..exceptions import DimError, MissingDataError, UserInputError
 from ..plotting.figures import plot_integrals_per_iso_reac, plot_profiles_per_iso_reac
 from ..plotting.helpers import (
     align_trace_styles,
@@ -31,14 +32,15 @@ __all__ = [
 @log_exec()
 def calcul_bias(appl_case, assimilation):
     """
-    Calculate the bias of an application case using an Assimilation object.
+    Calculate the bias of an application case from the nuclear data adjustment of a GLLSM assimilation.
 
     Parameters
     ----------
     appl_case : str, Path, or Case object
         The application case for which the bias is calculated.
-    assimilation : Assimilation object
-        The assimilation object containing the covariance matrix and other parameters.
+    assimilation : Assimilation or PosteriorNDCovariances object
+        The assimilation object, or its posterior covariances (``Assimilation.post_cov_data``),
+        carrying the relative adjustment of the nuclear data ``delta_mu``.
 
     Returns
     -------
@@ -48,9 +50,24 @@ def calcul_bias(appl_case, assimilation):
 
     from ..assimilation.gllsm import Assimilation
 
-    if not isinstance(assimilation, Assimilation):
-
-        raise TypeError("Wrong Assimilation object type")
+    if isinstance(assimilation, Assimilation):
+        delta_mu = getattr(assimilation, "delta_mu", None)
+        iso_reac_list = assimilation.iso_reac_list
+        cov_mat = assimilation.cov_mat
+        group_nb = assimilation.group_nb
+    elif isinstance(assimilation, PosteriorNDCovariances):
+        delta_mu = assimilation.delta_mu
+        iso_reac_list = assimilation.assimilation_iso_reac_list
+        cov_mat = assimilation.cov_mat
+        group_nb = assimilation.group_nb
+    else:
+        raise TypeError(
+            f"assimilation must be an Assimilation or a PosteriorNDCovariances object. Got {type(assimilation)}"
+        )
+    if delta_mu is None:
+        raise MissingDataError(
+            "No nuclear data adjustment (delta_mu) available: the GLLSM assimilation must have been computed (gllsm=True, run())."
+        )
 
     if isinstance(appl_case, (Path, str)):
 
@@ -64,23 +81,27 @@ def calcul_bias(appl_case, assimilation):
             f"Wrong sensitivity type for {appl_case}- Choose case, Path, or string"
         )
 
-    [sensi_vec], dump = make_sensi_vectors(
-        cases_list=[appl_case], iso_reac_list=assimilation.iso_reac_list
-    )
+    if appl_case.group_nb != group_nb:
+        raise DimError(
+            f"The energy group number of the case {appl_case.casename} ({appl_case.group_nb}) is not equal to the one of the assimilation ({group_nb})."
+        )
+
+    # The sensitivity vector follows exactly the iso-reac list of delta_mu (zeros for the missing pairs)
+    [sensi_vec] = align_sensi_vectors([appl_case], iso_reac_list)
 
     check_correspondences(
         sensi_vec=sensi_vec,
-        cov_mat=assimilation.cov_mat,
-        iso_reac_list=assimilation.iso_reac_list,
-        group_nb=assimilation.group_nb,
+        cov_mat=cov_mat,
+        iso_reac_list=iso_reac_list,
+        group_nb=group_nb,
     )
 
     bias_post = Bias(
         appl_case=appl_case,
         sensi_vec=sensi_vec,
         resp_calc=appl_case.resp_calc,
-        delta_mu=assimilation.delta_mu,
-        iso_reac_list=assimilation.iso_reac_list,
+        delta_mu=delta_mu,
+        iso_reac_list=iso_reac_list,
     )
 
     return bias_post
@@ -89,7 +110,7 @@ def calcul_bias(appl_case, assimilation):
 class Bias:
     """
     Class to calculate the bias of a response based on the sensitivity vector and delta m (global nuclear data variation due to assimilation).
-    The relative change in ND and sensitivity vectors are previously constructed and aligned when calling the function calcul_bias() (inside the class Assimilation).
+    The relative change in ND and sensitivity vectors are previously constructed and aligned when calling the function calcul_bias() (or inside the class Assimilation).
     This class is the output of the function calcul_bias().
     It contains the bias value and the decomposition of the bias into contributions from isotopes and reactions.
 

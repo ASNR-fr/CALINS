@@ -3,16 +3,15 @@
 from math import sqrt
 from pathlib import Path
 
-import numpy as np
 import pandas as pd
 
 from .._logging import log_exec, warn
 from ..case import Case
 from ..constants import reac_trad
 from ..core.alignment import (
+    align_sensi_vectors,
     check_correspondences,
     check_dimmensions,
-    make_sensi_vectors,
     make_sensi_vectors_and_cov_matrix,
 )
 from ..core.nuclides import convert_iso_id_to_string
@@ -56,7 +55,9 @@ def calcul_uncertainty(
     appl_case : str, Path, or Case object
         The application case for which the uncertainty is calculated.
     cov_data : NDCovariances or Assimilation
-        The covariance data as NDCovariances object or Assimilation object.
+        The covariance data as NDCovariances object or Assimilation object (posterior covariances).
+        The posterior covariances of an assimilation can also be given as a PosteriorNDCovariances
+        object (``Assimilation.post_cov_data``), which accepts the filters below.
     iso_reac_list : list of tuples (int ISO, int REAC), optional
         The list of iso-reac pairs to consider. If None, all iso-reac pairs are used.
     reac_list : list of int or str, optional
@@ -118,16 +119,14 @@ def calcul_uncertainty(
             or exclude_reac != None
         ):
             warn(
-                "The list of iso-reac taking into account is fixed by the object Assimilation in argument. If you need to restrict the list of iso-reac, insert a NDCovariances object as argument 'cov_data'."
+                "The list of iso-reac taking into account is fixed by the object Assimilation in argument. If you need to restrict the list of iso-reac, insert a NDCovariances object (e.g. the posterior covariances 'Assimilation.post_cov_data') as argument 'cov_data'."
             )
 
         iso_reac_list = cov_data.iso_reac_list
 
-        [sensi_vec], dump = make_sensi_vectors(
-            cases_list=[appl_case], iso_reac_list=iso_reac_list
-        )
+        [sensi_vec] = align_sensi_vectors([appl_case], iso_reac_list)
 
-        cov_mat = np.subtract(cov_data.cov_mat, cov_data.cov_mat_delta)
+        cov_mat = cov_data.cov_mat_post
 
     else:
         raise TypeError(
